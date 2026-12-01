@@ -233,6 +233,11 @@ export class AnalyticsCore {
     return this.anonId;
   }
 
+  /** Current screen id (in memory only; set by `screen()`). */
+  getCurrentScreen(): string | null {
+    return this.currentScreen;
+  }
+
   getSessionId(): string | null {
     return this.session?.id ?? null;
   }

@@ -248,3 +248,37 @@ mod tests {
         assert!(j.get("client_ts_ms").is_none());
     }
 }
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    #[test]
+    fn layout_keyframe_is_stored_as_json_text() {
+        let env = Envelope::from_validated(&serde_json::json!({
+            "batch_id": "0b8a4a6e-0000-4000-8000-000000000001", "anon_id": "a3f1c2d4-0000-4000-8000-000000000001",
+            "sent_at": 1764590460000_i64, "protocol_version": 1,
+            "sdk": {"name": "x", "version": "1"}, "app": {"version": "1"},
+            "device": {"platform": "android", "ui_toolkit": "flutter"}
+        }));
+        let event = serde_json::json!({
+            "id": "0e0a0000-0000-4000-8000-000000000101", "type": "layout_keyframe",
+            "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60", "seq": 1, "ts": 1764590401000_i64,
+            "purpose": "replay", "screen_id": "home", "viewport": {"w": 400.0, "h": 800.0},
+            "nodes": [{"id": "buy", "kind": "button", "x": 0.1, "y": 0.2, "w": 0.3, "h": 0.04}]
+        });
+        let row = EventRow::from_validated(Uuid::nil(), &env, &event, 1764590460000);
+        let v: serde_json::Value = serde_json::from_str(&row.layout).unwrap();
+        assert_eq!(v["viewport"]["w"], 400.0);
+        assert_eq!(v["nodes"][0]["id"], "buy");
+        assert_eq!(row.event_type, "layout_keyframe");
+        assert_eq!(row.purpose, "replay");
+    }
+
+    #[test]
+    fn non_layout_events_have_empty_layout() {
+        let env = Envelope::from_validated(&serde_json::json!({}));
+        let row = EventRow::from_validated(Uuid::nil(), &env, &serde_json::json!({"type": "tap"}), 0);
+        assert!(row.layout.is_empty());
+    }
+}

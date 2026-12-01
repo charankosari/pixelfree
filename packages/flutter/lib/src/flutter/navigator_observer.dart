@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../core/analytics_core.dart';
+import 'layout_scope.dart';
 import 'pixelfree.dart';
 
 /// Maps a route to a stable screen id, or null to skip it.
@@ -56,6 +57,8 @@ class PixelfreeNavigatorObserver extends NavigatorObserver {
       final name = extractor(route.settings);
       if (name == null || name.isEmpty) return;
       _target?.screen(name);
+      // The newly visible screen's layout scope (if any) should capture.
+      PixelfreeLayoutScopeState.requestCaptureAll();
     } catch (_) {
       // Never break navigation.
     }

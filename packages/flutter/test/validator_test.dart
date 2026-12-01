@@ -4,6 +4,25 @@ import 'package:test/test.dart';
 const _id = '0b8a4a6e-1d2c-4f5e-8a9b-0c1d2e3f4a5b';
 const _sid = '1b8a4a6e-1d2c-4f5e-8a9b-0c1d2e3f4a5b';
 
+Map<String, Object?> _node([Map<String, Object?> over = const {}]) =>
+    <String, Object?>{
+      'id': 'add_to_cart',
+      'kind': 'button',
+      'x': 0.04,
+      'y': 0.8,
+      'w': 0.92,
+      'h': 0.06,
+      ...over,
+    };
+
+Map<String, Object?> _kf([Map<String, Object?> over = const {}]) =>
+    <String, Object?>{
+      'screen_id': 'product',
+      'viewport': <String, Object?>{'w': 411.4, 'h': 914.3},
+      'nodes': <Object?>[_node()],
+      ...over,
+    };
+
 Map<String, Object?> _base(String type, [Map<String, Object?> extra = const {}]) =>
     <String, Object?>{
       'id': _id,
@@ -11,7 +30,11 @@ Map<String, Object?> _base(String type, [Map<String, Object?> extra = const {}])
       'session_id': _sid,
       'seq': 1,
       'ts': 1764590400000,
-      'purpose': type == 'error_summary' ? 'diagnostics' : 'analytics',
+      'purpose': type == 'error_summary'
+          ? 'diagnostics'
+          : type == 'layout_keyframe'
+              ? 'replay'
+              : 'analytics',
       ...extra,
     };
 
@@ -58,6 +81,29 @@ void main() {
     });
     test('app_background', () {
       expect(validateEvent(_base('app_background', {'foreground_ms': 0})), isNull);
+    });
+    test('layout_keyframe', () {
+      expect(validateEvent(_base('layout_keyframe', _kf())), isNull);
+    });
+    test('layout_keyframe with every kind and edge values', () {
+      final nodes = <Object?>[
+        for (final k in kLayoutNodeKinds) _node({'id': 'n_$k', 'kind': k}),
+        _node({'x': -10, 'y': 10, 'w': 0, 'h': 10}),
+        _node({'x': 10, 'y': -10, 'w': 10, 'h': 0}),
+      ];
+      expect(
+          validateEvent(_base('layout_keyframe', _kf({
+            'viewport': <String, Object?>{'w': 10000, 'h': 0.1},
+            'nodes': nodes,
+          }))),
+          isNull);
+    });
+    test('layout_keyframe with exactly 200 nodes', () {
+      expect(
+          validateEvent(_base('layout_keyframe', _kf({
+            'nodes': [for (var i = 0; i < 200; i++) _node({'id': 'n$i'})],
+          }))),
+          isNull);
     });
   });
 
@@ -125,9 +171,78 @@ void main() {
       },
       'app_background without foreground_ms': _base('app_background'),
       'present null': _base('screen_view', {'screen_id': 'a', 'layout_id': null}),
+      'layout_keyframe without screen_id':
+          _base('layout_keyframe', _kf()..remove('screen_id')),
+      'layout_keyframe without viewport':
+          _base('layout_keyframe', _kf()..remove('viewport')),
+      'layout_keyframe without nodes':
+          _base('layout_keyframe', _kf()..remove('nodes')),
+      'layout_keyframe analytics purpose': {
+        ..._base('layout_keyframe', _kf()),
+        'purpose': 'analytics'
+      },
+      'layout empty nodes': _base('layout_keyframe', _kf({'nodes': <Object?>[]})),
+      'layout 201 nodes': _base('layout_keyframe', _kf({
+        'nodes': [for (var i = 0; i < 201; i++) _node({'id': 'n$i'})],
+      })),
+      'layout nodes not a list':
+          _base('layout_keyframe', _kf({'nodes': _node()})),
+      'layout node bad id':
+          _base('layout_keyframe', _kf({'nodes': [_node({'id': 'bad id'})]})),
+      'layout node empty id':
+          _base('layout_keyframe', _kf({'nodes': [_node({'id': ''})]})),
+      'layout node bad kind':
+          _base('layout_keyframe', _kf({'nodes': [_node({'kind': 'sparkle'})]})),
+      'layout node x < -10':
+          _base('layout_keyframe', _kf({'nodes': [_node({'x': -10.0001})]})),
+      'layout node y > 10':
+          _base('layout_keyframe', _kf({'nodes': [_node({'y': 10.5})]})),
+      'layout node w > 10':
+          _base('layout_keyframe', _kf({'nodes': [_node({'w': 11})]})),
+      'layout node negative h':
+          _base('layout_keyframe', _kf({'nodes': [_node({'h': -0.1})]})),
+      'layout node NaN x':
+          _base('layout_keyframe', _kf({'nodes': [_node({'x': double.nan})]})),
+      'layout node string x':
+          _base('layout_keyframe', _kf({'nodes': [_node({'x': '0.1'})]})),
+      'layout node missing h':
+          _base('layout_keyframe', _kf({'nodes': [_node()..remove('h')]})),
+      'layout node extra field':
+          _base('layout_keyframe', _kf({'nodes': [_node({'label': 'Buy'})]})),
+      'layout viewport zero':
+          _base('layout_keyframe', _kf({'viewport': {'w': 0, 'h': 800}})),
+      'layout viewport too large':
+          _base('layout_keyframe', _kf({'viewport': {'w': 400, 'h': 10000.1}})),
+      'layout viewport infinite':
+          _base('layout_keyframe', _kf({'viewport': {'w': double.infinity, 'h': 8}})),
+      'layout viewport missing h':
+          _base('layout_keyframe', _kf({'viewport': {'w': 400}})),
+      'layout viewport extra field':
+          _base('layout_keyframe', _kf({'viewport': {'w': 4, 'h': 8, 'dpr': 2}})),
     };
     cases.forEach((name, event) {
       test(name, () => expect(validateEvent(event), isNotNull));
+    });
+  });
+
+  group('roundTo', () {
+    test('rounds to the requested decimals', () {
+      expect(roundTo(0.123456, 4), 0.1235);
+      expect(roundTo(0.987654, 4), 0.9877);
+      expect(roundTo(0.0999999, 4), 0.1);
+      expect(roundTo(411.43, 1), 411.4);
+      expect(roundTo(914.25, 1), 914.3);
+    });
+    test('ties go towards +infinity like JS Math.round', () {
+      expect(roundTo(2.5, 0), 3.0);
+      expect(roundTo(-2.5, 0), -2.0);
+      expect(roundTo(-0.00004, 4), 0.0);
+      expect(roundTo(-0.00004, 4).isNegative, isFalse);
+    });
+    test('non-finite values pass through (and fail validation)', () {
+      expect(roundTo(double.infinity, 4), double.infinity);
+      expect(roundTo(double.nan, 4).isNaN, isTrue);
+      expect(roundTo(1e308, 4), 1e308);
     });
   });
 

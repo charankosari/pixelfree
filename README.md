@@ -7,13 +7,13 @@ collected.
 
 | Area | Path | Status |
 |---|---|---|
-| Protocol v1 (contract for every SDK) | [`protocol/`](protocol/) | ✅ spec, JSON Schema, 20 conformance scenarios (incl. offline queue surviving restarts) |
-| JS core engine | [`packages/js-core`](packages/js-core) | ✅ 37 tests: all conformance scenarios, persistence, gzip transport |
-| React Native / Expo SDK | [`packages/react-native`](packages/react-native) | ✅ RN 0.76–0.88, React 18/19; verified on Android (offline queue survives kill, gzip uploads) |
-| Flutter SDK | [`packages/flutter`](packages/flutter) | ✅ `flutter analyze` clean; 88 tests incl. all 20 conformance scenarios |
-| Ingestion + query API (Rust/Axum) | [`services/ingestion`](services/ingestion) | ✅ 42 tests; verified end-to-end (dedup, gzip, auth, per-event rejection) |
+| Protocol v1 (contract for every SDK) | [`protocol/`](protocol/) | ✅ spec, JSON Schema, 27 conformance scenarios (offline queue, layout keyframes) |
+| JS core engine | [`packages/js-core`](packages/js-core) | ✅ 44 tests: conformance, persistence, gzip transport, layout keyframes |
+| React Native / Expo SDK | [`packages/react-native`](packages/react-native) | ✅ RN 0.76–0.88, React 18/19; verified on Android (offline queue, gzip, wireframe replay with taps inside captured boxes) |
+| Flutter SDK | [`packages/flutter`](packages/flutter) | ✅ `flutter analyze` clean; 139 tests incl. all 27 conformance scenarios and layout widget tests |
+| Ingestion + query API (Rust/Axum) | [`services/ingestion`](services/ingestion) | ✅ 44 tests; verified end-to-end (dedup, gzip, auth, per-event rejection, layout storage) |
 | Infra (ClickHouse, Postgres, Docker Compose) | [`infra/`](infra/) | ✅ `docker compose -f infra/docker-compose.yml up -d --build` |
-| Dashboard (React) | [`dashboard/`](dashboard/) | ✅ overview, sessions + wireframe replay, screens, funnels |
+| Dashboard (React) | [`dashboard/`](dashboard/) | ✅ overview, sessions + **real wireframe replay** from captured layouts, screens, funnels |
 | Expo example shop app | [`examples/expo-shop`](examples/expo-shop) | ✅ bundles with Metro; consent banner, replay indicator, sensitive screen |
 | Android (Kotlin/Java), iOS (Swift), web | `packages/android`, … | ⏳ later — each must pass `protocol/fixtures/conformance` |
 

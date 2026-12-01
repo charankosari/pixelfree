@@ -3,6 +3,8 @@
 // An event that fails validation is dropped entirely (protocol §5b) — never
 // truncated or partially sent.
 
+import 'layout.dart';
+
 final RegExp _uuidRe = RegExp(
     r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
 final RegExp _identRe = RegExp(r'^[A-Za-z0-9_.:/-]{1,128}$');
@@ -24,6 +26,7 @@ const Set<String> kEventTypes = <String>{
   'scroll_summary',
   'custom',
   'error_summary',
+  'layout_keyframe',
 };
 
 const Set<String> kPurposes = <String>{'analytics', 'diagnostics', 'replay'};
@@ -49,7 +52,12 @@ const Set<String> _allowedKeys = <String>{
   'props',
   'error_type',
   'handled',
+  'viewport',
+  'nodes',
 };
+
+const Set<String> _viewportKeys = <String>{'w', 'h'};
+const Set<String> _nodeKeys = <String>{'id', 'kind', 'x', 'y', 'w', 'h'};
 
 bool isUuid(Object? v) => v is String && _uuidRe.hasMatch(v);
 
@@ -90,6 +98,57 @@ String? validateProps(Object? props) {
       continue;
     }
     return 'prop "$key" has unsupported type ${v.runtimeType}';
+  }
+  return null;
+}
+
+bool _inRange(Object? v, num lo, num hi) =>
+    _isFiniteNum(v) && (v as num) >= lo && v <= hi;
+
+/// Validates a `layout_keyframe` `viewport` object (`{w, h}`, logical px,
+/// each > 0 and ≤ 10000). Returns an error string or null.
+String? validateViewport(Object? viewport) {
+  if (viewport is! Map) return 'viewport must be an object';
+  for (final k in viewport.keys) {
+    if (!_viewportKeys.contains(k)) return 'unknown viewport field "$k"';
+  }
+  for (final k in _viewportKeys) {
+    final v = viewport[k];
+    if (!_isFiniteNum(v) || (v as num) <= 0 || v > kMaxViewportDimension) {
+      return 'invalid viewport.$k';
+    }
+  }
+  return null;
+}
+
+/// Validates one layout node (`$defs/layout_node`).
+String? validateLayoutNode(Object? node) {
+  if (node is! Map) return 'node must be an object';
+  for (final k in node.keys) {
+    if (!_nodeKeys.contains(k)) return 'unknown node field "$k"';
+  }
+  if (!isIdentifier(node['id'])) return 'invalid node id';
+  final kind = node['kind'];
+  if (kind is! String || !kLayoutNodeKinds.contains(kind)) {
+    return 'invalid node kind';
+  }
+  if (!_inRange(node['x'], -10, 10)) return 'node x out of range';
+  if (!_inRange(node['y'], -10, 10)) return 'node y out of range';
+  if (!_inRange(node['w'], 0, 10)) return 'node w out of range';
+  if (!_inRange(node['h'], 0, 10)) return 'node h out of range';
+  return null;
+}
+
+/// Validates a `layout_keyframe` `nodes` array (1..200 valid nodes).
+String? validateLayoutNodes(Object? nodes) {
+  if (nodes is! List) return 'nodes must be an array';
+  if (nodes.isEmpty) return 'nodes is empty';
+  if (nodes.length > kMaxLayoutNodes) {
+    return 'more than $kMaxLayoutNodes nodes';
+  }
+  for (var i = 0; i < nodes.length; i++) {
+    final err = validateLayoutNode(nodes[i]);
+    if (err != null) return 'nodes[$i]: $err';
   }
   return null;
 }
@@ -156,6 +215,14 @@ String? validateEvent(Map<String, Object?> e) {
   if (e.containsKey('handled') && e['handled'] is! bool) {
     return 'invalid handled';
   }
+  if (e.containsKey('viewport')) {
+    final err = validateViewport(e['viewport']);
+    if (err != null) return err;
+  }
+  if (e.containsKey('nodes')) {
+    final err = validateLayoutNodes(e['nodes']);
+    if (err != null) return err;
+  }
 
   switch (type) {
     case 'screen_view':
@@ -171,6 +238,15 @@ String? validateEvent(Map<String, Object?> e) {
       }
       if (purpose != 'diagnostics') {
         return 'error_summary purpose must be diagnostics';
+      }
+    case 'layout_keyframe':
+      if (!e.containsKey('screen_id') ||
+          !e.containsKey('viewport') ||
+          !e.containsKey('nodes')) {
+        return 'layout_keyframe requires screen_id, viewport and nodes';
+      }
+      if (purpose != 'replay') {
+        return 'layout_keyframe purpose must be replay';
       }
     case 'app_background':
       if (!e.containsKey('foreground_ms')) {

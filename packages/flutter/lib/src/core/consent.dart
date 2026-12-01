@@ -19,7 +19,8 @@ class Consent {
   /// `error_summary` events.
   final bool diagnostics;
 
-  /// Tap coordinates. Has no effect unless [analytics] is also granted.
+  /// Tap coordinates and `layout_keyframe` events. Has no effect unless
+  /// [analytics] is also granted.
   final bool replay;
 
   /// `replay` only counts when `analytics` is granted too.

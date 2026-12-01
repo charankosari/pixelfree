@@ -2,7 +2,10 @@ import { NavigationContainer, useNavigationContainerRef } from '@react-navigatio
 import { createNativeStackNavigator, type NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   AnalyticsProvider,
+  LayoutScope,
   TrackedPressable,
+  TrackedView,
+  type LayoutKind,
   useAnalytics,
   useConsent,
   useNavigationTracking,
@@ -122,22 +125,33 @@ function Button({ id, label, onPress, subtle }: { id: string; label: string; onP
   );
 }
 
-function Placeholder({ h = 80 }: { h?: number }) {
-  return <View style={[styles.placeholder, { height: h }]} />;
+/** A grey block that shows up in wireframe replay as `kind` (never its content). */
+function Block({ id, kind = 'container', h = 80 }: { id: string; kind?: LayoutKind; h?: number }) {
+  return <TrackedView analyticsId={id} kind={kind} style={[styles.placeholder, { height: h }]} />;
+}
+
+function Title({ id, children }: { id: string; children: string }) {
+  return (
+    <TrackedView analyticsId={id} kind="text">
+      <Text style={styles.h1}>{children}</Text>
+    </TrackedView>
+  );
 }
 
 function Home({ navigation }: Props<'home'>) {
   const scroll = useScrollTracking('home_feed');
   return (
-    <ScrollView {...scroll} contentContainerStyle={styles.page}>
-      <Text style={styles.h1}>Featured</Text>
-      {[1, 2, 3, 4, 5, 6].map((i) => (
-        <TrackedPressable key={i} analyticsId="product_card" onPress={() => navigation.navigate('product')} style={styles.card}>
-          <Placeholder h={120} />
-          <Text style={styles.cardText}>Product {i}</Text>
-        </TrackedPressable>
-      ))}
-    </ScrollView>
+    <LayoutScope screenId="home">
+      <ScrollView {...scroll} contentContainerStyle={styles.page}>
+        <Title id="featured_title">Featured</Title>
+        {[1, 2, 3, 4, 5, 6].map((i) => (
+          <TrackedPressable key={i} analyticsId={`product_card_${i}`} onPress={() => navigation.navigate('product')} style={styles.card}>
+            <View style={[styles.placeholder, { height: 120 }]} />
+            <Text style={styles.cardText}>Product {i}</Text>
+          </TrackedPressable>
+        ))}
+      </ScrollView>
+    </LayoutScope>
   );
 }
 
@@ -145,75 +159,86 @@ function Product({ navigation }: Props<'product'>) {
   const analytics = useAnalytics();
   const scroll = useScrollTracking('product_scroll');
   return (
-    <ScrollView {...scroll} contentContainerStyle={styles.page}>
-      <Placeholder h={260} />
-      <Text style={styles.h1}>Product</Text>
-      <Placeholder h={60} />
-      <Placeholder h={60} />
-      <Button
-        id="add_to_cart"
-        label="Add to cart"
-        onPress={() => {
-          analytics.track('add_to_cart', { item_count: 1, currency: 'INR' });
-          navigation.navigate('cart');
-        }}
-      />
-    </ScrollView>
+    <LayoutScope screenId="product">
+      <ScrollView {...scroll} contentContainerStyle={styles.page}>
+        <Block id="product_image" kind="image" h={260} />
+        <Title id="product_title">Product</Title>
+        <Block id="product_description" kind="text" h={60} />
+        <Block id="product_reviews" kind="list" h={60} />
+        <Button
+          id="add_to_cart"
+          label="Add to cart"
+          onPress={() => {
+            analytics.track('add_to_cart', { item_count: 1, currency: 'INR' });
+            navigation.navigate('cart');
+          }}
+        />
+      </ScrollView>
+    </LayoutScope>
   );
 }
 
 function Cart({ navigation }: Props<'cart'>) {
   return (
-    <View style={styles.page}>
-      <Text style={styles.h1}>Your cart</Text>
-      <Placeholder />
-      <Button id="checkout" label="Checkout" onPress={() => navigation.navigate('checkout')} />
-    </View>
+    <LayoutScope screenId="cart">
+      <View style={styles.page}>
+        <Title id="cart_title">Your cart</Title>
+        <Block id="cart_item" kind="card" />
+        <Button id="checkout" label="Checkout" onPress={() => navigation.navigate('checkout')} />
+      </View>
+    </LayoutScope>
   );
 }
 
 function Checkout({ navigation }: Props<'checkout'>) {
   const analytics = useAnalytics();
   return (
-    <View style={styles.page}>
-      <Text style={styles.h1}>Checkout</Text>
-      <Placeholder />
-      <Button id="go_to_payment" label="Continue to payment" onPress={() => navigation.navigate('payment')} />
-      <Button
-        id="simulate_error"
-        label="Simulate handled error"
-        subtle
-        onPress={() => analytics.captureError(new TypeError('demo — message is never sent'), true)}
-      />
-    </View>
+    <LayoutScope screenId="checkout">
+      <View style={styles.page}>
+        <Title id="checkout_title">Checkout</Title>
+        <Block id="order_summary" kind="card" />
+        <Button id="go_to_payment" label="Continue to payment" onPress={() => navigation.navigate('payment')} />
+        <Button
+          id="simulate_error"
+          label="Simulate handled error"
+          subtle
+          onPress={() => analytics.captureError(new TypeError('demo — message is never sent'), true)}
+        />
+      </View>
+    </LayoutScope>
   );
 }
 
+/** Sensitive: the SDK never captures layout or taps here, even with a scope. */
 function Payment({ navigation }: Props<'payment'>) {
   const analytics = useAnalytics();
   return (
-    <View style={styles.page}>
-      <Text style={styles.h1}>Payment</Text>
-      <Text style={styles.muted}>Sensitive screen: taps here are never recorded.</Text>
-      <Placeholder />
-      <Button
-        id="pay_now"
-        label="Pay now"
-        onPress={() => {
-          analytics.track('purchase_completed', { item_count: 1, currency: 'INR' });
-          navigation.reset({ index: 0, routes: [{ name: 'home' }, { name: 'order_confirmed' }] });
-        }}
-      />
-    </View>
+    <LayoutScope screenId="payment">
+      <View style={styles.page}>
+        <Text style={styles.h1}>Payment</Text>
+        <Text style={styles.muted}>Sensitive screen: taps and layout here are never recorded.</Text>
+        <Block id="card_form" kind="input" />
+        <Button
+          id="pay_now"
+          label="Pay now"
+          onPress={() => {
+            analytics.track('purchase_completed', { item_count: 1, currency: 'INR' });
+            navigation.reset({ index: 0, routes: [{ name: 'home' }, { name: 'order_confirmed' }] });
+          }}
+        />
+      </View>
+    </LayoutScope>
   );
 }
 
 function Confirmed({ navigation }: Props<'order_confirmed'>) {
   return (
-    <View style={styles.page}>
-      <Text style={styles.h1}>Order confirmed 🎉</Text>
-      <Button id="back_home" label="Back to shop" onPress={() => navigation.popToTop()} />
-    </View>
+    <LayoutScope screenId="order_confirmed">
+      <View style={styles.page}>
+        <Title id="confirmed_title">Order confirmed</Title>
+        <Button id="back_home" label="Back to shop" onPress={() => navigation.popToTop()} />
+      </View>
+    </LayoutScope>
   );
 }
 

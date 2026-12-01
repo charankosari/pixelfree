@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../core/analytics_core.dart';
+import 'layout_scope.dart';
 import 'pixelfree.dart';
 
 /// Coalesces each vertical scroll gesture of the scrollable below it into a
@@ -16,6 +17,10 @@ import 'pixelfree.dart';
 /// `max_offset_y` is the deepest scroll offset reached during the gesture
 /// (logical px, clamped to the scroll extent), `duration_ms` the gesture
 /// duration. Scrolls on sensitive screens are dropped by the core.
+///
+/// Any scroll that ends below the tracker (any depth or axis) also asks the
+/// enclosing [PixelfreeLayoutScope] to recapture its wireframe, since the
+/// registered nodes have moved.
 class AnalyticsScrollTracker extends StatefulWidget {
   const AnalyticsScrollTracker({
     super.key,
@@ -51,6 +56,7 @@ class _AnalyticsScrollTrackerState extends State<AnalyticsScrollTracker> {
 
   bool _onNotification(ScrollNotification n) {
     try {
+      if (n is ScrollEndNotification) findLayoutScope(context)?.requestCapture();
       if (n.depth != widget.depth || n.metrics.axis != Axis.vertical) {
         return false;
       }

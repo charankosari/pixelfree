@@ -100,8 +100,8 @@ tr.clickable:hover td { background: var(--mark-soft); }
 .phone .block { background: var(--grid); border-radius: 6px; margin: 10px 14px; }
 .phone .sensitive { position: absolute; inset: 44px 0 0; display: grid; place-items: center; background: repeating-linear-gradient(45deg, var(--grid) 0 8px, transparent 8px 16px); color: var(--text-2); text-align: center; padding: 20px; }
 .phone .bg { position: absolute; inset: 0; background: color-mix(in srgb, var(--text) 70%, transparent); color: var(--bg); display: grid; place-items: center; font-weight: 600; }
-.tapdot { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; border: 3px solid var(--tap); background: color-mix(in srgb, var(--tap) 25%, transparent); animation: pulse .6s ease-out; }
-.taplabel { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; font-size: 12px; }
+.tapdot { z-index: 5; pointer-events: none; position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; border: 3px solid var(--tap); background: color-mix(in srgb, var(--tap) 25%, transparent); animation: pulse .6s ease-out; }
+.taplabel { z-index: 5; position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; font-size: 12px; }
 .taplabel span { background: var(--text); color: var(--bg); padding: 3px 8px; border-radius: 6px; }
 @keyframes pulse { from { transform: scale(.4); opacity: .2; } to { transform: scale(1); opacity: 1; } }
 .timeline { max-height: 560px; overflow: auto; }
@@ -118,3 +118,19 @@ tr.clickable:hover td { background: var(--mark-soft); }
   .replay { grid-template-columns: 1fr; }
   .main { padding: 16px; }
 }
+
+/* Wireframe replay from layout keyframes */
+.wire { position: absolute; inset: 0; }
+.wn { position: absolute; box-sizing: border-box; border-radius: 6px; overflow: hidden; transition: box-shadow .2s, outline-color .2s; }
+.wn-button { background: var(--mark); border-radius: 8px; display: grid; place-items: center; }
+.wn-label { color: #fff; font-size: 10px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
+.wn-input { border: 1.5px solid var(--text-3); background: var(--surface); display: grid; place-items: center start; }
+.wn-input .wn-label { color: var(--text-3); }
+.wn-image { background: var(--grid) linear-gradient(to top right, transparent calc(50% - 1px), var(--border) 50%, transparent calc(50% + 1px)); }
+.wn-card { border: 1.5px solid var(--border); background: color-mix(in srgb, var(--grid) 40%, transparent); }
+.wn-container, .wn-other { border: 1px dashed var(--border); }
+.wn-lines { display: flex; flex-direction: column; justify-content: center; gap: 3px; height: 100%; }
+.wn-lines i { display: block; height: 4px; border-radius: 2px; background: var(--text-3); opacity: .45; }
+.wn-text .wn-lines i { height: 6px; }
+.wn-hit { outline: 3px solid var(--tap); outline-offset: 1px; box-shadow: 0 0 0 6px color-mix(in srgb, var(--tap) 25%, transparent); z-index: 2; }
+.screen-pill { position: absolute; left: 8px; bottom: 8px; font-size: 11px; background: var(--text); color: var(--bg); padding: 2px 8px; border-radius: 99px; opacity: .8; z-index: 3; }

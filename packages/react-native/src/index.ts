@@ -7,10 +7,15 @@ export {
   useScreenTracking,
   useScrollTracking,
   TrackedPressable,
+  TrackedView,
+  LayoutScope,
+  useLayoutNode,
+  type TrackedViewProps,
+  type TrackedViewRef,
   type AnalyticsProviderProps,
   type TrackedPressableProps,
   type TrackedPressableRef,
   type ScrollTrackingHandlers,
 } from './react';
 export { toScreenId, expoRouterScreenId } from './screenId';
-export type { Consent, Props, AnalyticsConfig } from '@pixelfree/core';
+export type { Consent, Props, AnalyticsConfig, LayoutKind, LayoutNode } from '@pixelfree/core';

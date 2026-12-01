@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import '../core/analytics_core.dart';
+import 'layout_scope.dart';
 import 'pixelfree.dart';
 
 /// Records completed taps on [child] as `tap` events with [targetId].
@@ -23,6 +24,12 @@ import 'pixelfree.dart';
 /// logical size (0..1). They are passed to the core, which validates them and
 /// **only attaches them if replay consent is granted**; otherwise the event is
 /// sent without `x`/`y`. Taps on sensitive screens are dropped by the core.
+///
+/// Inside a [PixelfreeLayoutScope] the child is also registered as a
+/// wireframe node (kind [layoutKind], default `button`) with [targetId] as
+/// its id, so replayed taps line up with the right box. Set
+/// [registerLayoutNode] to false to opt out (e.g. when you already wrap it in
+/// a [PixelfreeNode]). Outside a scope nothing changes.
 class AnalyticsTap extends StatefulWidget {
   const AnalyticsTap({
     super.key,
@@ -31,6 +38,8 @@ class AnalyticsTap extends StatefulWidget {
     this.recordCoordinates = true,
     this.behavior = HitTestBehavior.deferToChild,
     this.core,
+    this.registerLayoutNode = true,
+    this.layoutKind = 'button',
   });
 
   /// Stable identifier, `^[A-Za-z0-9_.:/-]{1,128}$` — never user content.
@@ -43,6 +52,12 @@ class AnalyticsTap extends StatefulWidget {
 
   /// Defaults to [Pixelfree.core].
   final AnalyticsCore? core;
+
+  /// Inside a [PixelfreeLayoutScope], register the child as a layout node.
+  final bool registerLayoutNode;
+
+  /// Node kind used when registered as a layout node.
+  final String layoutKind;
 
   @override
   State<AnalyticsTap> createState() => _AnalyticsTapState();
@@ -103,7 +118,13 @@ class _AnalyticsTapState extends State<AnalyticsTap> {
       onPointerDown: _onDown,
       onPointerUp: _onUp,
       onPointerCancel: _onCancel,
-      child: widget.child,
+      child: widget.registerLayoutNode && dependOnLayoutScope(context) != null
+          ? PixelfreeNode(
+              id: widget.targetId,
+              kind: widget.layoutKind,
+              child: widget.child,
+            )
+          : widget.child,
     );
   }
 }

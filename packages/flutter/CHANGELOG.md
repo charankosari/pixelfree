@@ -2,6 +2,20 @@
 
 ## 0.1.0 (unreleased)
 
+- Layout keyframes (semantic wireframe replay, protocol §4b):
+  - Core: `LayoutNode` and `AnalyticsCore.layout(...)` — requires analytics +
+    replay consent, dropped on sensitive screens / without a screen, rounds
+    coordinates (4 dp) and viewport (1 dp) before validation, drops invalid
+    keyframes entirely, dedupes identical keyframes per screen per session.
+    Validator accepts `layout_keyframe` (`viewport`, `nodes`). Queued
+    keyframes are purged on replay revoke and discarded on restore without
+    replay consent.
+  - Flutter: `PixelfreeLayoutScope`, `PixelfreeNode`; `AnalyticsTap` registers
+    itself as a `button` node inside a scope; debounced post-frame capture on
+    mount/unmount, route change, consent change and scroll end
+    (`AnalyticsScrollTracker`).
+  - Conformance runner supports the `layout` op (27 scenarios).
+
 - Initial Flutter SDK implementing protocol v1:
   - Pure-Dart `AnalyticsCore`: consent model (analytics / diagnostics / replay),
     sessions, local schema validation, bounded queue, batching that never mixes

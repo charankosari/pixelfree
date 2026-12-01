@@ -92,6 +92,23 @@ Future<void> _runStep(Map<String, dynamic> step, Harness h) async {
       await core.flush();
     case 'reset':
       await core.reset();
+    case 'layout':
+      final vp = step['viewport'] as Map<String, dynamic>;
+      core.layout(
+        viewportWidth: (vp['w'] as num).toDouble(),
+        viewportHeight: (vp['h'] as num).toDouble(),
+        nodes: <LayoutNode>[
+          for (final n in step['nodes'] as List<dynamic>)
+            LayoutNode(
+              id: (n as Map<String, dynamic>)['id'] as String,
+              kind: n['kind'] as String,
+              x: (n['x'] as num).toDouble(),
+              y: (n['y'] as num).toDouble(),
+              w: (n['w'] as num).toDouble(),
+              h: (n['h'] as num).toDouble(),
+            ),
+        ],
+      );
     case 'restart':
       await h.restart();
       return;

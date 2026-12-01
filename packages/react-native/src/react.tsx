@@ -3,18 +3,101 @@ import {
   forwardRef,
   type ComponentRef,
   type ForwardRefExoticComponent,
-  type RefAttributes, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+  type Ref,
+  type RefAttributes,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Pressable,
+  View,
+  type LayoutChangeEvent,
+  type ViewProps,
   type GestureResponderEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type PressableProps,
 } from 'react-native';
-import type { Consent } from '@pixelfree/core';
+import type { Consent, LayoutKind } from '@pixelfree/core';
 import { Pixelfree, type ReactNativeAnalyticsConfig } from './client';
+import { toScreenId } from './screenId';
 
 const Ctx = createContext<Pixelfree | null>(null);
+/** Screen id of the nearest <LayoutScope>. */
+const ScopeCtx = createContext<string | null>(null);
+
+/**
+ * Marks one screen's content for wireframe replay. `screenId` must match the id your
+ * navigation tracking reports (route name, or `expoRouterScreenId(segments)`).
+ */
+export function LayoutScope({ screenId, children }: { screenId: string; children?: ReactNode }) {
+  const id = toScreenId(screenId);
+  return <ScopeCtx.Provider value={id}>{children}</ScopeCtx.Provider>;
+}
+
+/**
+ * Registers a component for layout capture inside the nearest <LayoutScope>.
+ * Attach the returned `ref` and `onLayout` to a host view. Only position, size and
+ * `kind` are captured — never text or pixels — and only with replay consent.
+ */
+export function useLayoutNode(analyticsId: string, kind: LayoutKind): { ref: { current: unknown }; onLayout: (e: LayoutChangeEvent) => void } {
+  const a = useContext(Ctx);
+  const scope = useContext(ScopeCtx);
+  const ref = useRef<unknown>(null);
+  useEffect(() => {
+    if (!a || !scope) return undefined;
+    return a.registerLayoutNode(scope, analyticsId, kind, ref);
+  }, [a, scope, analyticsId, kind]);
+  const onLayout = useCallback(() => a?.requestLayoutCapture(), [a]);
+  return { ref, onLayout };
+}
+
+function assignRef<T>(target: Ref<T> | undefined, value: T | null): void {
+  if (typeof target === 'function') target(value);
+  else if (target && typeof target === 'object') (target as { current: T | null }).current = value;
+}
+
+export interface TrackedViewProps extends ViewProps {
+  analyticsId: string;
+  /** What the wireframe should draw. Default `container`. */
+  kind?: LayoutKind;
+}
+
+export type TrackedViewRef = ComponentRef<typeof View>;
+
+/** A `View` whose box appears in wireframe replay (e.g. a product image or card). */
+export const TrackedView: ForwardRefExoticComponent<TrackedViewProps & RefAttributes<TrackedViewRef>> = forwardRef<
+  TrackedViewRef,
+  TrackedViewProps
+>(function TrackedView(
+  { analyticsId, kind = 'container', onLayout, ...rest },
+  ref,
+) {
+  const node = useLayoutNode(analyticsId, kind);
+  const setRef = useCallback(
+    (v: TrackedViewRef | null) => {
+      node.ref.current = v;
+      assignRef(ref, v);
+    },
+    [node.ref, ref],
+  );
+  return (
+    <View
+      ref={setRef}
+      collapsable={false}
+      {...rest}
+      onLayout={(e) => {
+        node.onLayout(e);
+        onLayout?.(e);
+      }}
+    />
+  );
+});
 
 export interface AnalyticsProviderProps {
   /** Read once on mount. */
@@ -118,10 +201,19 @@ export const TrackedPressable: ForwardRefExoticComponent<TrackedPressableProps &
   TrackedPressableRef,
   TrackedPressableProps
 >(function TrackedPressable(
-  { analyticsId, onPress, ...rest },
+  { analyticsId, onPress, onLayout, ...rest },
   ref,
 ) {
   const a = useContext(Ctx);
+  // Inside a <LayoutScope>, buttons appear in wireframe replay automatically.
+  const node = useLayoutNode(analyticsId, 'button');
+  const setRef = useCallback(
+    (v: TrackedPressableRef | null) => {
+      node.ref.current = v;
+      assignRef(ref, v);
+    },
+    [node.ref, ref],
+  );
   const handlePress = useCallback(
     (e: GestureResponderEvent) => {
       a?.tapFromEvent(analyticsId, e);
@@ -129,7 +221,17 @@ export const TrackedPressable: ForwardRefExoticComponent<TrackedPressableProps &
     },
     [a, analyticsId, onPress],
   );
-  return <Pressable ref={ref} {...rest} onPress={handlePress} />;
+  return (
+    <Pressable
+      ref={setRef}
+      {...rest}
+      onLayout={(e) => {
+        node.onLayout(e);
+        onLayout?.(e);
+      }}
+      onPress={handlePress}
+    />
+  );
 });
 
 type ScrollEvt = NativeSyntheticEvent<NativeScrollEvent>;
@@ -157,6 +259,8 @@ export function useScrollTracking(targetId: string): ScrollTrackingHandlers {
     if (!s.active) return;
     s.active = false;
     a?.scroll(targetId, Math.max(0, s.maxY), Date.now() - s.start);
+    // Content moved: take a fresh keyframe so replay shows the scrolled layout.
+    a?.requestLayoutCapture(150);
   }, [a, targetId]);
 
   useEffect(

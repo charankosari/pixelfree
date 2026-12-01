@@ -7,6 +7,8 @@ import {
   type Consent,
   type DeviceInfo,
   type KeyValueStorage,
+  type LayoutKind,
+  type LayoutNode,
   type Props,
   type Transport,
 } from '@pixelfree/core';
@@ -68,6 +70,10 @@ export class Pixelfree {
   private appStateSub: { remove(): void } | null = null;
   private prevErrorHandler: ErrorHandler | null = null;
   private lastScreen: string | null = null;
+  /** screenId → nodeId → registered component (LayoutScope / TrackedView / TrackedPressable). */
+  private layoutRegistry = new Map<string, Map<string, { kind: LayoutKind; ref: { current: unknown } }>>();
+  private captureTimer: ReturnType<typeof setTimeout> | null = null;
+  private capturing = false;
 
   constructor(config: ReactNativeAnalyticsConfig) {
     this.core = new AnalyticsCore(config, {
@@ -102,6 +108,67 @@ export class Pixelfree {
     if (!id || id === this.lastScreen) return;
     this.lastScreen = id;
     this.core.screen(id, opts);
+    this.requestLayoutCapture();
+  }
+
+  // ───────────── wireframe replay (protocol §4b) ─────────────
+
+  /** Registers a component for layout capture under `screenId`. Returns an unregister function. */
+  registerLayoutNode(screenId: string, nodeId: string, kind: LayoutKind, ref: { current: unknown }): () => void {
+    let nodes = this.layoutRegistry.get(screenId);
+    if (!nodes) {
+      nodes = new Map();
+      this.layoutRegistry.set(screenId, nodes);
+    }
+    const entry = { kind, ref };
+    nodes.set(nodeId, entry);
+    this.requestLayoutCapture();
+    return () => {
+      const current = this.layoutRegistry.get(screenId);
+      if (current?.get(nodeId) === entry) current.delete(nodeId);
+      if (current && current.size === 0) this.layoutRegistry.delete(screenId);
+    };
+  }
+
+  /** Debounced (300 ms) keyframe capture of the current screen. Cheap no-op without replay consent. */
+  requestLayoutCapture(delayMs = 300): void {
+    const c = this.core.getConsent();
+    if (!(c.analytics && c.replay)) return;
+    if (this.captureTimer) clearTimeout(this.captureTimer);
+    this.captureTimer = setTimeout(() => {
+      this.captureTimer = null;
+      void this.captureLayout();
+    }, delayMs);
+  }
+
+  private async captureLayout(): Promise<void> {
+    if (this.capturing) {
+      this.requestLayoutCapture();
+      return;
+    }
+    const screen = this.core.getCurrentScreen();
+    const registered = screen ? this.layoutRegistry.get(screen) : undefined;
+    const c = this.core.getConsent();
+    if (!registered || registered.size === 0 || !(c.analytics && c.replay)) return;
+    this.capturing = true;
+    try {
+      const { width, height } = Dimensions.get('window');
+      if (!(width > 0 && height > 0)) return;
+      const entries = [...registered.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+      const measured = await Promise.all(entries.map(([id, { kind, ref }]) => measure(ref.current).then((r) => ({ id, kind, r }))));
+      // The user may have navigated while measuring; only commit for the same screen.
+      if (this.core.getCurrentScreen() !== screen) return;
+      const nodes: LayoutNode[] = [];
+      for (const { id, kind, r } of measured) {
+        if (!r || r.w <= 0 || r.h <= 0) continue;
+        nodes.push({ id, kind, x: r.x / width, y: r.y / height, w: r.w / width, h: r.h / height });
+      }
+      if (nodes.length > 0) this.core.layout({ w: width, h: height }, nodes.slice(0, 200));
+    } catch {
+      // never interfere with the host app
+    } finally {
+      this.capturing = false;
+    }
   }
 
   tap(targetId: string, coords?: { x: number; y: number }): void {
@@ -181,6 +248,33 @@ export class Pixelfree {
       prev?.(error, isFatal);
     });
   }
+}
+
+interface Measurable {
+  measure(cb: (x: number, y: number, w: number, h: number, pageX: number, pageY: number) => void): void;
+}
+
+/**
+ * Page coordinates (same space as touch `pageX/pageY`, so tap dots line up with boxes).
+ * `measureInWindow` is avoided: on Android it is offset by the status bar.
+ * Resolves null for unmounted or non-host components (500 ms timeout).
+ */
+function measure(node: unknown): Promise<{ x: number; y: number; w: number; h: number } | null> {
+  const m = node as Partial<Measurable> | null;
+  if (!m || typeof m.measure !== 'function') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const t = setTimeout(() => resolve(null), 500);
+    try {
+      m.measure!((_x, _y, w, h, pageX, pageY) => {
+        clearTimeout(t);
+        const ok = [pageX, pageY, w, h].every((v) => typeof v === 'number' && Number.isFinite(v));
+        resolve(ok ? { x: pageX, y: pageY, w, h } : null);
+      });
+    } catch {
+      clearTimeout(t);
+      resolve(null);
+    }
+  });
 }
 
 function getErrorUtils(): ErrorUtilsLike | undefined {

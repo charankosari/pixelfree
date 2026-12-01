@@ -80,9 +80,29 @@ analytics.reset(); // on logout: new anonymous id + session
 `props` values may be strings (≤128 chars), numbers, booleans or null, with at most
 20 keys. An event that breaks these rules is dropped, not truncated.
 
+## Wireframe replay (optional, needs `replay` consent)
+
+Wrap each screen in a `LayoutScope` and tag the components you want drawn. The SDK
+records only each tagged component's **id, kind, position and size** — never text,
+images or pixels — and only while the user has granted replay consent.
+
+```tsx
+<LayoutScope screenId="product">            {/* same id your navigation tracking reports */}
+  <TrackedView analyticsId="product_image" kind="image" style={styles.hero} />
+  <TrackedView analyticsId="product_title" kind="text"><Text>{name}</Text></TrackedView>
+  <TrackedPressable analyticsId="add_to_cart" onPress={add}>…</TrackedPressable>  {/* auto: button */}
+</LayoutScope>
+```
+
+Kinds: `button`, `text`, `image`, `input`, `list`, `card`, `container`, `other`.
+For custom host components use `const { ref, onLayout } = useLayoutNode('id', 'card')`.
+Keyframes are captured ~300 ms after a screen appears, when tagged components re-layout,
+and when a tracked scroll ends; identical keyframes are skipped. Ids must be unique per
+screen (e.g. `product_card_3`). Coordinates use page space, so tap dots line up with boxes.
+
 ## Sensitive screens
 
-On screens listed in `sensitiveScreens`, taps and scrolls are never recorded. The
+On screens listed in `sensitiveScreens`, taps, scrolls and layout are never recorded. The
 screen view and your explicit `track()` calls are still kept, so funnels keep working.
 
 ## What is never collected

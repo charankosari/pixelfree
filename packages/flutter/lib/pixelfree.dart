@@ -10,6 +10,8 @@ export 'src/flutter/analytics_tap.dart' show AnalyticsTap;
 export 'src/flutter/pixelfree.dart' show Pixelfree;
 export 'src/flutter/device_info.dart' show detectDeviceInfo;
 export 'src/flutter/http_transport.dart' show HttpTransport, parseRetryAfter;
+export 'src/flutter/layout_scope.dart'
+    show PixelfreeLayoutScope, PixelfreeNode, kLayoutCaptureDebounce;
 export 'src/flutter/navigator_observer.dart'
     show PixelfreeNavigatorObserver, ScreenNameExtractor;
 export 'src/flutter/scroll_tracker.dart' show AnalyticsScrollTracker;

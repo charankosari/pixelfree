@@ -50,6 +50,19 @@ export interface SessionEvent {
   props?: Record<string, unknown> | null;
   error_type?: string | null;
   handled?: boolean | null;
+  /** layout_keyframe only */
+  viewport?: { w: number; h: number } | null;
+  nodes?: LayoutNode[] | null;
+}
+
+export type LayoutKind = 'button' | 'text' | 'image' | 'input' | 'list' | 'card' | 'container' | 'other';
+export interface LayoutNode {
+  id: string;
+  kind: LayoutKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 export interface ScreenStats {
   screen_id: string;

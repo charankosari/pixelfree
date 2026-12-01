@@ -53,12 +53,13 @@ persisted and survives restarts:
 await Pixelfree.setConsent(const Consent(
   analytics: true,    // sessions, screens, taps (no coordinates), scrolls, custom events
   diagnostics: true,  // error_summary (error *type* name only)
-  replay: false,      // tap x/y coordinates; no effect without analytics
+  replay: false,      // tap x/y + wireframe keyframes; no effect without analytics
 ));
 ```
 
 Revoking a purpose immediately stops capture **and purges unsent events** for it.
-Revoking `replay` strips coordinates from queued taps. On logout call
+Revoking `replay` strips coordinates from queued taps and purges queued
+layout keyframes. On logout call
 `Pixelfree.reset()` to rotate the anonymous id and start a new session.
 
 If you enable `replay`, show a visible recording indicator (Apple App Review
@@ -118,6 +119,51 @@ AnalyticsScrollTracker(
 Each vertical scroll gesture (drag + fling) becomes one `scroll_summary` with
 the deepest offset reached and the gesture duration.
 
+## Wireframe replay
+
+Replay in pixelfree is **semantic**: instead of screenshots, the SDK sends
+`layout_keyframe` events — the window rectangles of components *you* register,
+so the dashboard can draw a wireframe and light up taps on it.
+
+```dart
+PixelfreeLayoutScope(
+  screenId: 'product',            // same id as the route / Pixelfree.screen()
+  child: AnalyticsScrollTracker(
+    targetId: 'product_scroll',
+    child: ListView(children: [
+      PixelfreeNode(id: 'hero', kind: 'image', child: HeroImage()),
+      PixelfreeNode(id: 'title', kind: 'text', child: Text(product.name)),
+      AnalyticsTap(                  // registers itself as kind `button`
+        targetId: 'add_to_cart',
+        child: ElevatedButton(onPressed: addToCart, child: const Text('Add')),
+      ),
+    ]),
+  ),
+)
+```
+
+- `PixelfreeLayoutScope` marks one screen. It is captured only while the
+  current screen equals its `screenId` (covered pages are never captured).
+- `PixelfreeNode(id, kind)` registers a box; `kind` is one of `button`, `text`,
+  `image`, `input`, `list`, `card`, `container`, `other`. Use the same `id` as
+  the component's `AnalyticsTap.targetId`. `AnalyticsTap` inside a scope
+  registers itself (`registerLayoutNode: false` to opt out).
+- Keyframes are captured after a frame, debounced by 300 ms, when the scope or
+  a node mounts/unmounts, on route changes, on consent changes via
+  `Pixelfree.setConsent`, and when a scroll ends inside an
+  `AnalyticsScrollTracker` below the scope. Call
+  `PixelfreeLayoutScope.recapture(context)` after other layout changes
+  (e.g. content loaded). Identical consecutive keyframes are deduplicated.
+
+Privacy guarantees:
+
+- Only the id, kind and normalized rectangle (`x, y, w, h` ÷ the view's logical
+  size, 4 decimals) of explicitly registered widgets — never text, labels,
+  images, pixels, or unregistered widgets. There is no tree walk.
+- Requires **both** `analytics` and `replay` consent; nothing is measured
+  otherwise. Never captured on `sensitiveScreens` or when no screen is known.
+- Revoking `replay` purges queued keyframes (also after a restart).
+
 ## Custom events and errors
 
 ```dart
@@ -147,6 +193,7 @@ Note: in obfuscated release builds the type name is obfuscated.
 | Session id, sequence numbers, timestamps | Text field contents, keystrokes, semantics labels |
 | Screen ids you define, `prev_screen_id`, layout id | Advertising IDs, device IDs, IP-derived identifiers in the SDK |
 | Tap target ids; x/y **only with replay consent** | Device model, exact OS build |
+| Rectangles of registered layout nodes **only with replay consent** | Text, labels or pixels of any widget |
 | Scroll depth + duration | Error messages, stack traces |
 | Custom event names + validated props | Anything before consent |
 | Error *type* names, handled flag | URLs with parameters (screen ids must be stable names) |

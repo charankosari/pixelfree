@@ -15,6 +15,7 @@ import 'backoff.dart';
 import 'config.dart';
 import 'consent.dart';
 import 'interfaces.dart';
+import 'layout.dart';
 import 'queue.dart';
 import 'validator.dart';
 
@@ -35,6 +36,10 @@ class _Session {
   /// Screen id of the last `screen_view` emitted in this session; becomes
   /// the next `prev_screen_id`.
   String? lastScreen;
+
+  /// Signature of the last `layout_keyframe` emitted per screen in this
+  /// session (dedupe, protocol §4b rule 4). A new session starts empty.
+  final Map<String, String> lastKeyframe = <String, String>{};
 }
 
 class AnalyticsCore {
@@ -231,6 +236,58 @@ class AnalyticsCore {
           <String, Object?>{'target_id': targetId, 'x': x, 'y': y},
           stripCoordinates: !_consent.effectiveReplay,
         );
+      });
+
+  /// Records a layout keyframe (protocol §4b) for the current screen: where
+  /// the developer-registered components are, as viewport-normalized
+  /// geometry. [viewportWidth]/[viewportHeight] are logical px.
+  ///
+  /// Requires `analytics` **and** `replay` consent; dropped on sensitive
+  /// screens and when no screen is known. Coordinates are rounded to 4
+  /// decimals and the viewport to 1 decimal before validation; an invalid
+  /// keyframe is dropped entirely; a keyframe identical to the previous one
+  /// for the same screen in the same session is skipped.
+  void layout({
+    required double viewportWidth,
+    required double viewportHeight,
+    required List<LayoutNode> nodes,
+  }) =>
+      _guard('layout', () {
+        if (!_consent.effectiveReplay || _isSensitiveScreen) return;
+        final screenId = _currentScreen;
+        if (screenId == null) return;
+        final session = _session;
+        if (session == null || !session.analytics) return;
+
+        final viewport = <String, Object?>{
+          'w': roundTo(viewportWidth, 1),
+          'h': roundTo(viewportHeight, 1),
+        };
+        final nodeMaps = <Map<String, Object?>>[
+          for (final n in nodes)
+            <String, Object?>{
+              'id': n.id,
+              'kind': n.kind,
+              'x': roundTo(n.x, 4),
+              'y': roundTo(n.y, 4),
+              'w': roundTo(n.w, 4),
+              'h': roundTo(n.h, 4),
+            },
+        ];
+        final err = validateViewport(viewport) ?? validateLayoutNodes(nodeMaps);
+        if (err != null) {
+          _countInvalid('layout_keyframe', err);
+          return;
+        }
+        final signature =
+            jsonEncode(<String, Object?>{'v': viewport, 'n': nodeMaps});
+        if (session.lastKeyframe[screenId] == signature) return;
+        final ok = _emit('layout_keyframe', 'replay', <String, Object?>{
+          'screen_id': screenId,
+          'viewport': viewport,
+          'nodes': nodeMaps,
+        });
+        if (ok) session.lastKeyframe[screenId] = signature;
       });
 
   /// Records one coalesced scroll gesture.

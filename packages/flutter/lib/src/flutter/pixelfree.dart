@@ -9,6 +9,7 @@ import '../core/consent.dart';
 import '../core/interfaces.dart';
 import 'device_info.dart';
 import 'http_transport.dart';
+import 'layout_scope.dart';
 import 'shared_preferences_storage.dart';
 
 /// Singleton facade wiring [AnalyticsCore] to Flutter.
@@ -161,11 +162,15 @@ class Pixelfree {
     try {
       await _ready;
       await _core?.setConsent(consent);
+      // A replay grant should capture the current screen's wireframe.
+      PixelfreeLayoutScopeState.requestCaptureAll();
     } catch (_) {}
   }
 
-  static void screen(String screenId, {String? layoutId}) =>
-      _core?.screen(screenId, layoutId: layoutId);
+  static void screen(String screenId, {String? layoutId}) {
+    _core?.screen(screenId, layoutId: layoutId);
+    PixelfreeLayoutScopeState.requestCaptureAll();
+  }
 
   static void tap(String targetId, {double? x, double? y}) =>
       _core?.tap(targetId, x: x, y: y);

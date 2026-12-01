@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
-import { fmtDuration, type SessionEvent } from '../api';
+import { fmtDuration, type LayoutNode, type SessionEvent } from '../api';
+
+const PHONE_W = 280;
 
 /**
- * Event-driven wireframe replay. No layout templates exist yet (Phase 4), so each
- * screen is drawn as generic placeholder blocks derived from its id — an explicit
- * approximation, never pixels.
+ * Event-driven wireframe replay. When the SDK captured `layout_keyframe`s (protocol
+ * §4b) the screen is drawn from the real component boxes; otherwise generic
+ * placeholders derived from the screen id are shown and labelled as approximate.
+ * Never pixels, text or images — only ids, kinds and geometry.
  */
 export function Replay({ events }: { events: SessionEvent[] }) {
   const evs = useMemo(() => [...events].sort((a, b) => a.seq - b.seq), [events]);
   const [idx, setIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(2);
+  const [showLayoutEvents, setShowLayoutEvents] = useState(false);
 
   useEffect(() => {
     setIdx(0);
@@ -29,21 +33,36 @@ export function Replay({ events }: { events: SessionEvent[] }) {
   }, [playing, idx, evs, speed]);
 
   const state = useMemo(() => deriveState(evs, idx), [evs, idx]);
+  const keyframeCount = useMemo(() => evs.filter((e) => e.type === 'layout_keyframe').length, [evs]);
   if (evs.length === 0) return <p className="muted">No events in this session.</p>;
   const cur = evs[idx]!;
   const t0 = evs[0]!.client_ts;
+  const kf = state.keyframe;
+  const phoneH = kf?.viewport ? Math.min(640, Math.round((PHONE_W * kf.viewport.h) / kf.viewport.w)) : 560;
+  const tapTarget = cur.type === 'tap' ? cur.target_id : null;
 
   return (
     <div className="replay">
       <div>
-        <div className="phone" aria-label="wireframe replay">
-          <div className="bar">{state.screen ?? 'Unknown screen'}</div>
-          <div style={{ transform: `translateY(${-Math.min(300, (state.scrollY ?? 0) * 0.3)}px)`, transition: 'transform .4s' }}>
-            {blocksFor(state.screen ?? '').map((h, i) => (
-              <div key={i} className="block" style={{ height: h }} />
-            ))}
-          </div>
-          {state.sensitive && <div className="sensitive">Sensitive screen<br />interactions not recorded</div>}
+        <div className="phone" style={{ height: phoneH + 20 }} aria-label="wireframe replay">
+          {kf?.nodes ? (
+            <div className="wire" aria-label={`layout of ${state.screen}`}>
+              {kf.nodes.map((n) => (
+                <WireNode key={n.id} node={n} hit={tapTarget === n.id} />
+              ))}
+              <div className="screen-pill">{state.screen}</div>
+            </div>
+          ) : (
+            <>
+              <div className="bar">{state.screen ?? 'Unknown screen'}</div>
+              <div style={{ transform: `translateY(${-Math.min(300, (state.scrollY ?? 0) * 0.3)}px)`, transition: 'transform .4s' }}>
+                {blocksFor(state.screen ?? '').map((h, i) => (
+                  <div key={i} className="block" style={{ height: h }} />
+                ))}
+              </div>
+            </>
+          )}
+          {state.sensitive && <div className="sensitive">Sensitive screen<br />interactions and layout not recorded</div>}
           {cur.type === 'tap' && cur.x != null && cur.y != null && (
             <div key={cur.id} className="tapdot" style={{ left: `${cur.x * 100}%`, top: `${cur.y * 100}%` }} />
           )}
@@ -69,50 +88,111 @@ export function Replay({ events }: { events: SessionEvent[] }) {
             ))}
           </select>
         </div>
-        <input
-          type="range"
-          min={0}
-          max={evs.length - 1}
-          value={idx}
-          onChange={(e) => setIdx(Number(e.target.value))}
-          style={{ width: 280 }}
-          aria-label="seek"
-        />
-        <p className="note">Approximate wireframe from events. No screenshots are collected; layouts are placeholders.</p>
+        <input type="range" min={0} max={evs.length - 1} value={idx} onChange={(e) => setIdx(Number(e.target.value))} style={{ width: PHONE_W }} aria-label="seek" />
+        <p className="note">
+          {kf
+            ? `Wireframe from ${kf.nodes?.length ?? 0} captured component boxes. No screenshots, text or images are collected.`
+            : keyframeCount > 0
+              ? 'No layout captured for this screen — showing placeholders.'
+              : 'Approximate: this session has no layout keyframes (replay consent off or screens not instrumented).'}
+        </p>
       </div>
       <div className="card timeline">
-        <h2>Timeline · {evs.length} events · {fmtDuration(evs[evs.length - 1]!.client_ts - t0)}</h2>
+        <div className="toolbar" style={{ marginBottom: 8 }}>
+          <h2 style={{ margin: '0 auto 0 0' }}>
+            Timeline · {evs.length} events · {fmtDuration(evs[evs.length - 1]!.client_ts - t0)}
+          </h2>
+          {keyframeCount > 0 && (
+            <label className="muted" style={{ fontSize: 12 }}>
+              <input type="checkbox" checked={showLayoutEvents} onChange={(e) => setShowLayoutEvents(e.target.checked)} /> layout events
+            </label>
+          )}
+        </div>
         <ul>
-          {evs.map((e, i) => (
-            <li key={e.id} className={i === idx ? 'current' : i > idx ? 'future' : ''} onClick={() => setIdx(i)}>
-              <span className="muted">+{fmtDuration(e.client_ts - t0)}</span>
-              <span>{typeBadge(e)}</span>
-              <span>{describe(e)}</span>
-            </li>
-          ))}
+          {evs.map((e, i) =>
+            e.type === 'layout_keyframe' && !showLayoutEvents ? null : (
+              <li key={e.id} className={i === idx ? 'current' : i > idx ? 'future' : ''} onClick={() => setIdx(i)}>
+                <span className="muted">+{fmtDuration(e.client_ts - t0)}</span>
+                <span>{typeBadge(e)}</span>
+                <span>{describe(e)}</span>
+              </li>
+            ),
+          )}
         </ul>
       </div>
     </div>
   );
 }
 
-function deriveState(evs: SessionEvent[], idx: number) {
-  let screen: string | undefined;
-  let sensitive = false;
-  let background = false;
-  let scrollY: number | undefined;
+function WireNode({ node, hit }: { node: LayoutNode; hit: boolean }) {
+  const style = {
+    left: `${node.x * 100}%`,
+    top: `${node.y * 100}%`,
+    width: `${node.w * 100}%`,
+    height: `${node.h * 100}%`,
+  };
+  const label = node.h * 560 > 14 && node.w * PHONE_W > 40;
+  return (
+    <div className={`wn wn-${node.kind}${hit ? ' wn-hit' : ''}`} style={style} title={`${node.kind} · ${node.id}`}>
+      {node.kind === 'text' && <TextLines />}
+      {node.kind === 'list' && <TextLines n={4} />}
+      {label && (node.kind === 'button' || node.kind === 'input') && <span className="wn-label">{node.id}</span>}
+    </div>
+  );
+}
+
+function TextLines({ n = 2 }: { n?: number }) {
+  return (
+    <div className="wn-lines">
+      {Array.from({ length: n }, (_, i) => (
+        <i key={i} style={{ width: i === n - 1 ? '60%' : '100%' }} />
+      ))}
+    </div>
+  );
+}
+
+interface ReplayState {
+  screen?: string;
+  sensitive: boolean;
+  background: boolean;
+  scrollY?: number;
+  keyframe?: SessionEvent;
+}
+
+function deriveState(evs: SessionEvent[], idx: number): ReplayState {
+  const s: ReplayState = { sensitive: false, background: false };
   for (let i = 0; i <= idx && i < evs.length; i++) {
     const e = evs[i]!;
     if (e.type === 'screen_view') {
-      screen = e.screen_id ?? undefined;
-      sensitive = !!e.sensitive;
-      scrollY = 0;
-    } else if (!screen && e.screen_id) screen = e.screen_id;
-    if (e.type === 'scroll_summary') scrollY = e.max_offset_y ?? 0;
-    if (e.type === 'app_background') background = true;
-    if (e.type === 'app_foreground' || e.type === 'session_start') background = false;
+      s.screen = e.screen_id ?? undefined;
+      s.sensitive = !!e.sensitive;
+      s.scrollY = 0;
+      s.keyframe = undefined;
+    } else if (!s.screen && e.screen_id) s.screen = e.screen_id;
+    if (e.type === 'scroll_summary') s.scrollY = e.max_offset_y ?? 0;
+    if (e.type === 'app_background') s.background = true;
+    if (e.type === 'app_foreground' || e.type === 'session_start') s.background = false;
+    if (e.type === 'layout_keyframe' && e.screen_id === s.screen && e.nodes?.length) s.keyframe = e;
   }
-  return { screen, sensitive, background, scrollY };
+  if (!s.keyframe && s.screen && !s.sensitive) s.keyframe = nearestKeyframe(evs, idx, s.screen);
+  return s;
+}
+
+/**
+ * Keyframes arrive ~300 ms after the screen_view and identical ones are deduped by the
+ * SDK, so look ahead to the end of this screen visit, then back to earlier visits.
+ */
+function nearestKeyframe(evs: SessionEvent[], idx: number, screen: string): SessionEvent | undefined {
+  for (let i = idx + 1; i < evs.length; i++) {
+    const e = evs[i]!;
+    if (e.type === 'screen_view') break;
+    if (e.type === 'layout_keyframe' && e.screen_id === screen && e.nodes?.length) return e;
+  }
+  for (let i = idx; i >= 0; i--) {
+    const e = evs[i]!;
+    if (e.type === 'layout_keyframe' && e.screen_id === screen && e.nodes?.length) return e;
+  }
+  return undefined;
 }
 
 function blocksFor(screen: string): number[] {
@@ -128,6 +208,7 @@ function blocksFor(screen: string): number[] {
 
 function typeBadge(e: SessionEvent) {
   if (e.type === 'error_summary') return <span className="badge crit">error</span>;
+  if (e.type === 'layout_keyframe') return <span className="badge">layout</span>;
   if (e.type === 'app_background' || e.type === 'app_foreground') return <span className="badge">{e.type.replace('app_', '')}</span>;
   return <span className="badge">{e.type.replace('_summary', '').replace('_', ' ')}</span>;
 }
@@ -146,6 +227,8 @@ function describe(e: SessionEvent): string {
       return `${e.error_type}${e.handled ? ' (handled)' : ' (uncaught)'}`;
     case 'app_background':
       return `after ${fmtDuration(e.foreground_ms)} in foreground`;
+    case 'layout_keyframe':
+      return `${e.screen_id}: ${e.nodes?.length ?? 0} components`;
     default:
       return e.screen_id ?? '';
   }
