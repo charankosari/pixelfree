@@ -7,6 +7,7 @@ use sqlx::Row;
 use sqlx::postgres::{PgPool, PgPoolOptions, PgRow};
 use uuid::Uuid;
 
+use crate::geo::GeoLevel;
 use crate::store::{
     AccountStore, AuditEntry, Member, MemberChange, Project, ProjectKeyInfo, ProjectStore, Role,
     StoreError, StoreResult, User,
@@ -41,7 +42,7 @@ fn project(row: &PgRow) -> Result<Project, sqlx::Error> {
 #[async_trait]
 impl ProjectStore for Postgres {
     async fn lookup_key(&self, public_key: &str) -> StoreResult<Option<ProjectKeyInfo>> {
-        let row = sqlx::query("SELECT id, enabled FROM projects WHERE public_key = $1")
+        let row = sqlx::query("SELECT id, enabled, geo_level FROM projects WHERE public_key = $1")
             .bind(public_key)
             .fetch_optional(&self.pool)
             .await
@@ -50,6 +51,7 @@ impl ProjectStore for Postgres {
             Ok(ProjectKeyInfo {
                 project_id: r.try_get("id")?,
                 enabled: r.try_get("enabled")?,
+                geo_level: geo_level(r.try_get::<&str, _>("geo_level")?)?,
             })
         })
         .transpose()
@@ -105,6 +107,10 @@ fn user(row: &PgRow) -> Result<User, sqlx::Error> {
         email: row.try_get("email")?,
         is_admin: row.try_get("is_admin")?,
     })
+}
+
+fn geo_level(s: &str) -> Result<GeoLevel, sqlx::Error> {
+    GeoLevel::parse(s).ok_or_else(|| sqlx::Error::Decode(format!("unknown geo_level {s:?}").into()))
 }
 
 fn role(s: &str) -> Result<Role, sqlx::Error> {
@@ -354,6 +360,27 @@ impl AccountStore for Postgres {
             })
             .collect::<Result<_, _>>()
             .map_err(StoreError::new)
+    }
+
+    async fn geo_level(&self, project: Uuid) -> StoreResult<Option<GeoLevel>> {
+        let row = sqlx::query("SELECT geo_level FROM projects WHERE id = $1")
+            .bind(project)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(StoreError::new)?;
+        row.map(|r| geo_level(r.try_get::<&str, _>("geo_level")?))
+            .transpose()
+            .map_err(StoreError::new)
+    }
+
+    async fn set_geo_level(&self, project: Uuid, level: GeoLevel) -> StoreResult<()> {
+        sqlx::query("UPDATE projects SET geo_level = $2 WHERE id = $1")
+            .bind(project)
+            .bind(level.as_str())
+            .execute(&self.pool)
+            .await
+            .map_err(StoreError::new)?;
+        Ok(())
     }
 
     async fn audit(

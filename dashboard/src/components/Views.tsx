@@ -12,6 +12,7 @@ import {
   type SessionSummary,
 } from '../api';
 import { BarChart } from './BarChart';
+import { countryName, flag } from '../geo';
 import { Replay } from './Replay';
 
 /** Small async helper: re-runs when deps change, exposes data/error/loading. */
@@ -34,8 +35,8 @@ function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
 
 const Err = ({ msg }: { msg?: string }) => (msg ? <div className="error">{msg}</div> : null);
 
-export function OverviewView({ api, project, days }: { api: Api; project: string; days: number }) {
-  const { data, error, loading } = useLoad<OverviewData>(() => api.overview(project, days), [project, days]);
+export function OverviewView({ api, project, days, country }: { api: Api; project: string; days: number; country?: string }) {
+  const { data, error, loading } = useLoad<OverviewData>(() => api.overview(project, days, country), [project, days, country]);
   if (error) return <Err msg={error} />;
   if (!data) return <p className="muted">{loading ? 'Loading…' : ''}</p>;
   const { totals, series } = data;
@@ -92,14 +93,16 @@ export function SessionsView({
   project,
   openId,
   onOpen,
+  country,
 }: {
   api: Api;
   project: string;
   openId: string | null;
   onOpen: (id: string | null) => void;
+  country?: string;
 }) {
   const [reload, setReload] = useState(0);
-  const { data, error, loading } = useLoad(() => api.sessions(project, 100), [project, reload]);
+  const { data, error, loading } = useLoad(() => api.sessions(project, 100, undefined, country), [project, reload, country]);
   if (openId) {
     const summary = data?.sessions.find((s) => s.session_id === openId);
     return <SessionDetail api={api} project={project} sessionId={openId} summary={summary} onBack={() => onOpen(null)} />;
@@ -116,12 +119,15 @@ export function SessionsView({
       {data && data.sessions.length > 0 && (
         <table>
           <thead>
-            <tr><th>Started</th><th>Platform</th><th>App</th><th className="num">Duration</th><th className="num">Screens</th><th className="num">Events</th><th>User</th></tr>
+            <tr><th>Started</th><th>Location</th><th>Platform</th><th>App</th><th className="num">Duration</th><th className="num">Screens</th><th className="num">Events</th><th>User</th></tr>
           </thead>
           <tbody>
             {data.sessions.map((s) => (
               <tr key={s.session_id} className="clickable" onClick={() => onOpen(s.session_id)}>
                 <td>{fmtTime(s.start_ts)}</td>
+                <td title={s.country ? countryName(s.country) : 'Unknown'}>
+                  {s.country ? `${flag(s.country)} ${s.region ? s.region : s.country}` : <span className="muted">—</span>}
+                </td>
                 <td>{s.platform} · {s.ui_toolkit.replace('_', ' ')}</td>
                 <td>{s.app_version}</td>
                 <td className="num">{fmtDuration(s.duration_ms)}</td>
@@ -204,7 +210,7 @@ export function ScreensView({ api, project, days }: { api: Api; project: string;
 
 const STEP_TYPES = ['screen_view', 'custom', 'tap'] as const;
 
-export function FunnelView({ api, project, days }: { api: Api; project: string; days: number }) {
+export function FunnelView({ api, project, days, country }: { api: Api; project: string; days: number; country?: string }) {
   const [steps, setSteps] = useState<FunnelStep[]>([
     { type: 'screen_view', screen_id: 'home' },
     { type: 'screen_view', screen_id: 'product' },
@@ -220,7 +226,7 @@ export function FunnelView({ api, project, days }: { api: Api; project: string; 
     setBusy(true);
     setError(undefined);
     try {
-      setResult(await api.funnel(project, steps, windowMin * 60000, days));
+      setResult(await api.funnel(project, steps, windowMin * 60000, days, country));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

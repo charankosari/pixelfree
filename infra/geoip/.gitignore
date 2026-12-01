@@ -1,0 +1,4 @@
+# DB-IP database files are downloaded (download.sh / download.ps1), never committed.
+*.mmdb
+*.mmdb.gz
+*.tmp

@@ -242,3 +242,42 @@ While the current screen is sensitive:
    server deduplicates anything that was in flight when the process died.
    Persisted events are never re-validated against changed config and never re-sequenced.
 7. Persistence is best-effort: if storage fails the SDK keeps working in memory.
+
+## 8. Server-side enrichment: coarse location
+
+The server (not the SDK) derives a **coarse location** for each batch. There are **no
+client changes**: SDKs send nothing new, and no location API or permission is used on
+the device.
+
+- **Source**: the client IP of the `POST /v1/events/batch` request — the TCP peer, or,
+  only when the server runs with `TRUST_PROXY=true` (behind a reverse proxy that sets the
+  header), the **first** address in `X-Forwarded-For`. Private, loopback, link-local,
+  CGNAT (`100.64.0.0/10`), unspecified, documentation, multicast and IPv4-mapped private
+  addresses resolve to nothing.
+- **The IP is discarded**: it is resolved once per batch against an offline GeoIP database
+  (DB-IP "IP to City Lite") and dropped. It is never stored, logged, written to
+  ClickHouse or Postgres, or included in error messages. Only the names below are kept,
+  on every event of the batch.
+- **Per-project level** (`geo_level`, set by a project owner; default `region`; changes
+  apply to newly received batches only):
+
+  | `geo_level` | Stored |
+  |---|---|
+  | `off` | nothing |
+  | `country` | `geo_country` — ISO 3166-1 alpha-2, upper-case (`IN`) |
+  | `region` | + `geo_region` — English name of the state/province (`Telangana`) |
+  | `city` | + `geo_city` — English city name (`Hyderabad`) |
+
+- **Reporting threshold (k-anonymity)**: location reports group distinct `anon_id`s; any
+  group with fewer than `GEO_MIN_USERS` (default **5**) users is folded into an `"other"`
+  bucket (per parent country/region, or a global `"other"` country), so small groups are
+  never shown individually.
+- **Consent = `analytics`**: there is no extra consent purpose. Location is attached only
+  to events whose `purpose` is `analytics` or `replay` (replay requires analytics consent);
+  `diagnostics` events — which may be sent without analytics consent — never carry it.
+  Apps should describe it under analytics in their consent text.
+- **App-store disclosure**: declare **"Coarse Location"** (Apple privacy label: *Coarse
+  Location*, used for *Analytics*, not linked to identity, not used for tracking; Google
+  Play Data safety: *Approximate location*, collected for *Analytics*). Projects with
+  `geo_level = off` collect no location.
+- Attribution for the database: "IP Geolocation by DB-IP" (CC BY 4.0, https://db-ip.com).

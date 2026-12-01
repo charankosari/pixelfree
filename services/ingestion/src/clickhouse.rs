@@ -15,11 +15,13 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
+use crate::geo::{GeoCount, GeoLevel};
 use crate::model::EventRow;
 use crate::store::{
     AnalyticsStore, DayStats, DeadTap, ErrorStats, EventEraser, EventSink, FrameStats, FunnelStep,
-    HeatmapCell, HeatmapData, PerformanceReport, RageTap, RequestStats, ScreenStats, SessionEvent,
-    SessionSummary, StartupStats, StoreError, StoreResult, TargetTaps, Totals, UxIssues,
+    GeoData, HeatmapCell, HeatmapData, PerformanceReport, RageTap, RequestStats, ScreenStats,
+    SessionEvent, SessionSummary, StartupStats, StoreError, StoreResult, TargetTaps, Totals,
+    UxIssues,
 };
 
 // Heatmap / UX-issue queries live in `src/sql/` so that
@@ -149,6 +151,14 @@ fn date(from: NaiveDate) -> (String, String) {
     ("from_date".into(), from.format("%Y-%m-%d").to_string())
 }
 
+/// Optional `geo_country` filter, always bound (`''` = no filter); see
+/// [`COUNTRY_FILTER`].
+fn ctry(country: Option<&str>) -> (String, String) {
+    ("country".into(), country.unwrap_or_default().to_string())
+}
+
+const COUNTRY_FILTER: &str = "({country:String} = '' OR geo_country = {country:String})";
+
 #[derive(Deserialize)]
 struct RawSessionEvent {
     id: String,
@@ -203,6 +213,7 @@ impl AnalyticsStore for ClickHouse {
         &self,
         project: Uuid,
         from: NaiveDate,
+        country: Option<&str>,
     ) -> StoreResult<(Vec<DayStats>, Totals)> {
         let days = self
             .select::<DayStats>(
@@ -212,8 +223,9 @@ impl AnalyticsStore for ClickHouse {
                         count() AS n_events
                  FROM events FINAL
                  WHERE project_id = {project_id:UUID} AND toDate(server_ts) >= {from_date:Date}
+                   AND ({country:String} = '' OR geo_country = {country:String})
                  GROUP BY day ORDER BY day",
-                vec![pid(project), date(from)],
+                vec![pid(project), date(from), ctry(country)],
             )
             .await?;
         let totals = self
@@ -222,8 +234,9 @@ impl AnalyticsStore for ClickHouse {
                         uniqExact(anon_id) AS users,
                         count() AS n_events
                  FROM events FINAL
-                 WHERE project_id = {project_id:UUID} AND toDate(server_ts) >= {from_date:Date}",
-                vec![pid(project), date(from)],
+                 WHERE project_id = {project_id:UUID} AND toDate(server_ts) >= {from_date:Date}
+                   AND ({country:String} = '' OR geo_country = {country:String})",
+                vec![pid(project), date(from), ctry(country)],
             )
             .await?
             .into_iter()
@@ -237,6 +250,7 @@ impl AnalyticsStore for ClickHouse {
         project: Uuid,
         limit: u32,
         before_ms: i64,
+        country: Option<&str>,
     ) -> StoreResult<Vec<SessionSummary>> {
         #[derive(Deserialize)]
         struct Raw {
@@ -249,6 +263,8 @@ impl AnalyticsStore for ClickHouse {
             plat: String,
             toolkit: String,
             appv: String,
+            ctry: String,
+            reg: String,
         }
         let rows = self
             .select::<Raw>(
@@ -260,14 +276,22 @@ impl AnalyticsStore for ClickHouse {
                         countIf(type = 'screen_view') AS screen_count,
                         argMin(platform, seq) AS plat,
                         argMin(ui_toolkit, seq) AS toolkit,
-                        argMin(app_version, seq) AS appv
+                        argMin(app_version, seq) AS appv,
+                        toString(argMinIf(geo_country, seq, geo_country != '')) AS ctry,
+                        toString(argMinIf(geo_region, seq, geo_region != '')) AS reg
                  FROM events FINAL
                  WHERE project_id = {project_id:UUID}
                  GROUP BY session_id
                  HAVING start_ts < {before:Int64}
+                    AND ({country:String} = '' OR ctry = {country:String})
                  ORDER BY start_ts DESC, sid DESC
                  LIMIT {limit:UInt32}",
-                vec![pid(project), ("before".into(), before_ms.to_string()), ("limit".into(), limit.to_string())],
+                vec![
+                    pid(project),
+                    ("before".into(), before_ms.to_string()),
+                    ("limit".into(), limit.to_string()),
+                    ctry(country),
+                ],
             )
             .await?;
         Ok(rows
@@ -283,6 +307,8 @@ impl AnalyticsStore for ClickHouse {
                 platform: r.plat,
                 ui_toolkit: r.toolkit,
                 app_version: r.appv,
+                country: opt(r.ctry),
+                region: opt(r.reg),
             })
             .collect())
     }
@@ -394,6 +420,7 @@ impl AnalyticsStore for ClickHouse {
         steps: &[FunnelStep],
         window_ms: u64,
         from: NaiveDate,
+        country: Option<&str>,
     ) -> StoreResult<Vec<(u32, u64)>> {
         #[derive(Deserialize)]
         struct Raw {
@@ -403,6 +430,7 @@ impl AnalyticsStore for ClickHouse {
         let (conds, mut params) = funnel_conditions(steps);
         params.push(pid(project));
         params.push(date(from));
+        params.push(ctry(country));
         // The funnel timestamp is `ts_ms * 1000 + seq % 1000` so that events
         // sharing a millisecond keep their in-session order; the window is
         // scaled accordingly. `window_ms` is a validated u64 (not user text)
@@ -417,6 +445,7 @@ impl AnalyticsStore for ClickHouse {
                             {conds}) AS level
                  FROM events FINAL
                  WHERE project_id = {{project_id:UUID}} AND toDate(server_ts) >= {{from_date:Date}}
+                   AND ({{country:String}} = '' OR geo_country = {{country:String}})
                  GROUP BY session_id
              )
              GROUP BY level ORDER BY level",
@@ -574,6 +603,60 @@ impl AnalyticsStore for ClickHouse {
         })
     }
 
+    async fn geo(
+        &self,
+        project: Uuid,
+        from: NaiveDate,
+        level: GeoLevel,
+        country: Option<&str>,
+    ) -> StoreResult<GeoData> {
+        #[derive(Deserialize, Default)]
+        struct Tot {
+            users: u64,
+            sessions: u64,
+        }
+        let totals = self
+            .select::<Tot>(
+                &format!(
+                    "SELECT uniqExact(anon_id) AS users, uniqExact(session_id) AS sessions
+                     FROM events FINAL
+                     WHERE project_id = {{project_id:UUID}} AND toDate(server_ts) >= {{from_date:Date}}
+                       AND {COUNTRY_FILTER}"
+                ),
+                vec![pid(project), date(from), ctry(country)],
+            )
+            .await?
+            .into_iter()
+            .next()
+            .unwrap_or_default();
+        let rows = self.geo_counts(project, from, level, country).await?;
+        let countries = if level >= GeoLevel::Region {
+            self.geo_counts(project, from, GeoLevel::Country, country)
+                .await?
+                .into_iter()
+                .map(|c| (c.country, c.users))
+                .collect()
+        } else {
+            vec![]
+        };
+        let regions = if level == GeoLevel::City {
+            self.geo_counts(project, from, GeoLevel::Region, country)
+                .await?
+                .into_iter()
+                .map(|c| (c.country, c.region, c.users))
+                .collect()
+        } else {
+            vec![]
+        };
+        Ok(GeoData {
+            rows,
+            countries,
+            regions,
+            total_users: totals.users,
+            total_sessions: totals.sessions,
+        })
+    }
+
     async fn issues(&self, project: Uuid, from: NaiveDate) -> StoreResult<UxIssues> {
         #[derive(Deserialize)]
         struct Rage {
@@ -656,9 +739,40 @@ pub fn funnel_conditions(steps: &[FunnelStep]) -> (String, Params) {
     (conds.join(",\n                            "), params)
 }
 
+/// `/geo` grouping query at `level`; at most 10 000 groups (largest first).
+pub fn geo_counts_sql(level: GeoLevel) -> String {
+    let (region, city) = match level {
+        GeoLevel::City => ("geo_region", "geo_city"),
+        GeoLevel::Region => ("geo_region", "''"),
+        _ => ("''", "''"),
+    };
+    format!(
+        "SELECT toString(geo_country) AS c, toString({region}) AS r, toString({city}) AS ci,
+                uniqExact(anon_id) AS users, uniqExact(session_id) AS sessions
+         FROM events FINAL
+         WHERE project_id = {{project_id:UUID}} AND toDate(server_ts) >= {{from_date:Date}}
+           AND geo_country != '' AND {COUNTRY_FILTER}
+         GROUP BY c, r, ci
+         ORDER BY users DESC, c, r, ci
+         LIMIT 10000"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn geo_sql_is_parameterised_and_final() {
+        for level in [GeoLevel::Country, GeoLevel::Region, GeoLevel::City] {
+            let sql = geo_counts_sql(level);
+            assert!(sql.contains("FROM events FINAL"));
+            assert!(sql.contains("project_id = {project_id:UUID}"));
+            assert!(sql.contains("geo_country = {country:String}"));
+        }
+        assert!(geo_counts_sql(GeoLevel::City).contains("toString(geo_city)"));
+        assert!(!geo_counts_sql(GeoLevel::Region).contains("geo_city"));
+    }
 
     #[test]
     fn funnel_conditions_are_parameterised() {
@@ -721,6 +835,40 @@ struct CountRow {
 }
 
 impl ClickHouse {
+    /// Exact users / sessions per group at `level` over events with a known
+    /// country. Only the *grouping shape* depends on `level` (a fixed enum);
+    /// every value is a bound parameter.
+    async fn geo_counts(
+        &self,
+        project: Uuid,
+        from: NaiveDate,
+        level: GeoLevel,
+        country: Option<&str>,
+    ) -> StoreResult<Vec<GeoCount>> {
+        #[derive(Deserialize)]
+        struct Raw {
+            c: String,
+            r: String,
+            ci: String,
+            users: u64,
+            sessions: u64,
+        }
+        let sql = geo_counts_sql(level);
+        let rows = self
+            .select::<Raw>(&sql, vec![pid(project), date(from), ctry(country)])
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| GeoCount {
+                country: r.c,
+                region: r.r,
+                city: r.ci,
+                users: r.users,
+                sessions: r.sessions,
+            })
+            .collect())
+    }
+
     /// Run a non-SELECT statement (e.g. an `ALTER TABLE … DELETE` mutation)
     /// with typed parameters. Mutations are asynchronous: the call returns
     /// once ClickHouse has accepted it (`mutations_sync = 0`).

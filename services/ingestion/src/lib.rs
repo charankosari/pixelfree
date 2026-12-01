@@ -6,6 +6,7 @@ pub mod auth;
 pub mod clickhouse;
 pub mod config;
 pub mod error;
+pub mod geo;
 pub mod ingest;
 pub mod limits;
 pub mod model;
@@ -24,6 +25,7 @@ use tower_http::cors::{Any, CorsLayer};
 use tower_http::trace::TraceLayer;
 
 use crate::auth::LoginLimiter;
+use crate::geo::GeoResolver;
 use crate::limits::{KeyCache, RateLimiter};
 use crate::store::{AccountStore, AnalyticsStore, EventEraser, EventSink, ProjectStore};
 use crate::validation::BatchValidator;
@@ -43,6 +45,12 @@ pub struct AppState {
     pub admin_token: String,
     /// Privacy threshold for `/heatmap` (distinct sessions).
     pub heatmap_min_sessions: u64,
+    /// IP → coarse location; `None` = disabled (no `GEOIP_DB_PATH` / unreadable).
+    pub geo: Option<Arc<dyn GeoResolver>>,
+    /// Take the client IP from the first `X-Forwarded-For` entry.
+    pub trust_proxy: bool,
+    /// k-anonymity threshold for `/geo` (distinct users).
+    pub geo_min_users: u64,
 }
 
 pub fn router(state: Arc<AppState>) -> Router {
@@ -62,6 +70,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/projects/{id}/heatmap", get(admin::heatmap))
         .route("/projects/{id}/issues", get(admin::issues))
         .route("/projects/{id}/performance", get(admin::performance))
+        .route("/projects/{id}/geo", get(admin::geo))
         .route("/users", post(accounts::create_user))
         .route(
             "/projects/{id}/members",

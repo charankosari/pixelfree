@@ -56,3 +56,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
     details     JSONB NOT NULL DEFAULT '{}'::jsonb
 );
 CREATE INDEX IF NOT EXISTS audit_log_project_idx ON audit_log (project_id, at DESC);
+
+-- ---------------------------------------------------------------------------
+-- Same as migrations/003_geo.sql: coarse-location level per project.
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS geo_level TEXT NOT NULL DEFAULT 'region'
+    CHECK (geo_level IN ('off', 'country', 'region', 'city'));

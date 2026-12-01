@@ -73,6 +73,11 @@ CREATE TABLE IF NOT EXISTS pixelfree.events
     props             String,
     error_type        LowCardinality(String),
     handled           Nullable(Bool),
+    -- server-side coarse location from the client IP (the IP is never stored);
+    -- '' = unknown / not collected. See migrations/004_geo.sql.
+    geo_country       LowCardinality(String) DEFAULT '',   -- ISO 3166-1 alpha-2
+    geo_region        LowCardinality(String) DEFAULT '',   -- English subdivision name
+    geo_city          LowCardinality(String) DEFAULT '',   -- English city name
     layout            String DEFAULT '',          -- layout_keyframe: {"viewport":..,"nodes":[..]} JSON text
     method            LowCardinality(String) DEFAULT '',   -- request_summary
     host              LowCardinality(String) DEFAULT '',

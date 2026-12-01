@@ -4,6 +4,8 @@ import { ApiError, createApi, login, type Connection, type Project } from './api
 import { HeatmapView, IssuesView } from './components/Insights';
 import { PerformanceView } from './components/Performance';
 import { PrivacyView } from './components/Privacy';
+import { LocationsView } from './components/Locations';
+import { countryName, flag } from './geo';
 import { FunnelView, OverviewView, ScreensView, SessionsView } from './components/Views';
 import './styles.css';
 
@@ -79,7 +81,7 @@ function Login({ onConnect }: { onConnect: (c: Connection) => void }) {
   );
 }
 
-type Tab = 'overview' | 'sessions' | 'screens' | 'heatmaps' | 'issues' | 'performance' | 'funnel' | 'privacy';
+type Tab = 'overview' | 'sessions' | 'screens' | 'heatmaps' | 'issues' | 'performance' | 'funnel' | 'locations' | 'privacy';
 const TABS: [Tab, string][] = [
   ['overview', 'Overview'],
   ['sessions', 'Sessions & replay'],
@@ -88,6 +90,7 @@ const TABS: [Tab, string][] = [
   ['issues', 'Issues'],
   ['performance', 'Performance'],
   ['funnel', 'Funnels'],
+  ['locations', 'Locations'],
   ['privacy', 'Team & privacy'],
 ];
 
@@ -105,6 +108,18 @@ function App() {
   const [tab, setTab] = useState<Tab>('overview');
   const [days, setDays] = useState(7);
   const [openSession, setOpenSession] = useState<string | null>(null);
+  /** Country filter (ISO code) applied to overview, sessions and funnels. */
+  const [country, setCountry] = useState('');
+  const [countries, setCountries] = useState<string[]>([]);
+  useEffect(() => {
+    setCountry('');
+    if (!api || !project) return;
+    api.geo(project, 90, 'country').then(
+      (g) => setCountries(g.rows.map((r) => r.country).filter((c) => c !== 'other')),
+      () => setCountries([]),
+    );
+  }, [api, project]);
+  const filtered = tab === 'overview' || tab === 'sessions' || tab === 'funnel';
   const [error, setError] = useState<string>();
 
   useEffect(() => {
@@ -175,6 +190,14 @@ function App() {
           <select value={project} onChange={(e) => setProject(e.target.value)} aria-label="project">
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
+          {filtered && (countries.length > 0 || country) && (
+            <select value={country} onChange={(e) => setCountry(e.target.value)} aria-label="country filter">
+              <option value="">All countries</option>
+              {[...new Set([...countries, ...(country ? [country] : [])])].map((c) => (
+                <option key={c} value={c}>{flag(c)} {countryName(c)}</option>
+              ))}
+            </select>
+          )}
           {tab !== 'sessions' && tab !== 'privacy' && (
             <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="date range">
               {[1, 7, 30, 90].map((d) => <option key={d} value={d}>Last {d} day{d > 1 ? 's' : ''}</option>)}
@@ -182,8 +205,21 @@ function App() {
           )}
         </div>
         {error && <div className="error">{error}</div>}
-        {project && tab === 'overview' && <OverviewView api={api} project={project} days={days} />}
-        {project && tab === 'sessions' && <SessionsView api={api} project={project} openId={openSession} onOpen={setOpenSession} />}
+        {project && tab === 'overview' && <OverviewView api={api} project={project} days={days} country={country || undefined} />}
+        {project && tab === 'sessions' && (
+          <SessionsView api={api} project={project} openId={openSession} onOpen={setOpenSession} country={country || undefined} />
+        )}
+        {project && tab === 'locations' && (
+          <LocationsView
+            api={api}
+            project={project}
+            days={days}
+            onFilterCountry={(c) => {
+              setCountry(c);
+              setTab('overview');
+            }}
+          />
+        )}
         {project && tab === 'performance' && <PerformanceView api={api} project={project} days={days} />}
         {project && tab === 'heatmaps' && <HeatmapView api={api} project={project} days={days} />}
         {project && tab === 'issues' && (
@@ -198,7 +234,7 @@ function App() {
           />
         )}
         {project && tab === 'screens' && <ScreensView api={api} project={project} days={days} />}
-        {project && tab === 'funnel' && <FunnelView api={api} project={project} days={days} />}
+        {project && tab === 'funnel' && <FunnelView api={api} project={project} days={days} country={country || undefined} />}
         {project && tab === 'privacy' && <PrivacyView api={api} project={project} role={current?.role ?? 'owner'} />}
       </main>
     </div>

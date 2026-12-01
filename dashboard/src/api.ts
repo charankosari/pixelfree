@@ -47,6 +47,30 @@ export interface SessionSummary {
   platform: string;
   ui_toolkit: string;
   app_version: string;
+  /** Coarse location resolved on the server from the IP (never stored). */
+  country?: string | null;
+  region?: string | null;
+}
+export type GeoLevel = 'off' | 'country' | 'region' | 'city';
+export interface GeoRow {
+  country: string;
+  region?: string | null;
+  city?: string | null;
+  users: number;
+  sessions: number;
+}
+export interface GeoReport {
+  days: number;
+  level: 'country' | 'region' | 'city';
+  min_users: number;
+  total_users: number;
+  total_sessions: number;
+  rows: GeoRow[];
+}
+export interface ProjectSettings {
+  retention_days: number | null;
+  max_retention_days: number;
+  geo_level?: GeoLevel;
 }
 export interface SessionEvent {
   id: string;
@@ -212,16 +236,21 @@ export function createApi(conn: Connection) {
     removeMember: (id: string, userId: string) => req<unknown>(`${p(id)}/members/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
     requestDeletion: (id: string, anonId: string) =>
       req<{ status: string; anon_id: string; events_matched: number }>(`${p(id)}/deletion`, { method: 'POST', body: JSON.stringify({ anon_id: anonId }) }),
-    settings: (id: string) => req<{ retention_days: number | null; max_retention_days: number }>(`${p(id)}/settings`),
+    settings: (id: string) => req<ProjectSettings>(`${p(id)}/settings`),
     saveSettings: (id: string, retentionDays: number | null) =>
-      req<{ retention_days: number | null }>(`${p(id)}/settings`, { method: 'PUT', body: JSON.stringify({ retention_days: retentionDays }) }),
+      req<ProjectSettings>(`${p(id)}/settings`, { method: 'PUT', body: JSON.stringify({ retention_days: retentionDays }) }),
+    saveGeoLevel: (id: string, level: GeoLevel) =>
+      req<ProjectSettings>(`${p(id)}/settings`, { method: 'PUT', body: JSON.stringify({ geo_level: level }) }),
+    geo: (id: string, days: number, level: 'country' | 'region' | 'city', country?: string) =>
+      req<GeoReport>(`${p(id)}/geo?days=${days}&level=${level}${country ? `&country=${encodeURIComponent(country)}` : ''}`),
     audit: (id: string) => req<AuditEntry[] | { entries: AuditEntry[] }>(`${p(id)}/audit?limit=100`).then((r) => (Array.isArray(r) ? r : r.entries)),
     projects: () => req<Project[] | { projects: Project[] }>('/projects').then((r) => (Array.isArray(r) ? r : r.projects)),
     createProject: (name: string) => req<Project>('/projects', { method: 'POST', body: JSON.stringify({ name }) }),
-    overview: (id: string, days: number) => req<Overview>(`${p(id)}/overview?days=${days}`),
-    sessions: (id: string, limit = 50, before?: number) =>
+    overview: (id: string, days: number, country?: string) =>
+      req<Overview>(`${p(id)}/overview?days=${days}${country ? `&country=${country}` : ''}`),
+    sessions: (id: string, limit = 50, before?: number, country?: string) =>
       req<{ sessions: SessionSummary[]; next_before?: number | null }>(
-        `${p(id)}/sessions?limit=${limit}${before ? `&before=${before}` : ''}`,
+        `${p(id)}/sessions?limit=${limit}${before ? `&before=${before}` : ''}${country ? `&country=${country}` : ''}`,
       ),
     sessionEvents: (id: string, sessionId: string) =>
       req<{ events: SessionEvent[] }>(`${p(id)}/sessions/${encodeURIComponent(sessionId)}/events`),
@@ -230,10 +259,10 @@ export function createApi(conn: Connection) {
       req<Heatmap>(`${p(id)}/heatmap?screen_id=${encodeURIComponent(screenId)}&days=${days}`),
     issues: (id: string, days: number) => req<Issues>(`${p(id)}/issues?days=${days}`),
     performance: (id: string, days: number) => req<Performance>(`${p(id)}/performance?days=${days}`),
-    funnel: (id: string, steps: FunnelStep[], windowMs: number, days: number) =>
+    funnel: (id: string, steps: FunnelStep[], windowMs: number, days: number, country?: string) =>
       req<FunnelResult>(`${p(id)}/funnel`, {
         method: 'POST',
-        body: JSON.stringify({ steps, window_ms: windowMs, days }),
+        body: JSON.stringify({ steps, window_ms: windowMs, days, ...(country ? { country } : {}) }),
       }),
   };
 }

@@ -22,6 +22,19 @@ const args = Object.fromEntries(
 const USERS = Number(args.users ?? 30);
 const ENDPOINT = args.endpoint ?? 'http://localhost:8080';
 const KEY = args.key ?? 'pk_demo_local';
+// --geo: send each user's batches with an X-Forwarded-For from a public IP in one of these
+// places (the dev server runs with TRUST_PROXY=true). The server resolves country/region and
+// discards the IP. Weights roughly mimic an India-first app.
+const GEO = args.geo !== undefined;
+const GEO_IPS = [
+  ...Array(9).fill('49.36.128.1'), // Jio, India
+  ...Array(5).fill('106.51.0.1'), // ACT Fibernet, India
+  ...Array(3).fill('8.8.8.8'), // United States
+  ...Array(2).fill('81.2.69.142'), // United Kingdom
+  ...Array(2).fill('5.9.0.1'), // Germany
+  '1.1.1.1', // Australia
+  '41.0.0.1', // South Africa
+];
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const chance = (p) => Math.random() < p;
@@ -58,7 +71,12 @@ async function simulateUser(i) {
   let clock = Date.now() - Math.floor(rand(0, 6 * 3600_000));
   const toolkit = chance(0.5) ? 'react_native' : 'flutter';
   const flutter = toolkit === 'flutter';
-  const transport = createFetchTransport({ endpoint: ENDPOINT, projectKey: KEY });
+  const xff = GEO ? GEO_IPS[Math.floor(Math.random() * GEO_IPS.length)] : null;
+  const transport = createFetchTransport({
+    endpoint: ENDPOINT,
+    projectKey: KEY,
+    fetch: xff ? (url, init) => fetch(url, { ...init, headers: { ...init.headers, 'X-Forwarded-For': xff } }) : undefined,
+  });
   const statuses = [];
   const store = new Map();
   const core = new AnalyticsCore(

@@ -15,6 +15,7 @@ use serde_json::Value;
 
 use crate::AppState;
 use crate::error::ApiError;
+use crate::geo::{PeerAddr, client_ip, resolve};
 use crate::model::{Envelope, EventRow};
 use crate::validation::MAX_EVENTS;
 
@@ -38,16 +39,22 @@ pub struct BatchResponse {
 
 pub async fn post_batch(
     State(st): State<Arc<AppState>>,
+    PeerAddr(peer): PeerAddr,
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    match handle(&st, &headers, body).await {
+    match handle(&st, peer, &headers, body).await {
         Ok(resp) => (StatusCode::ACCEPTED, Json(resp)).into_response(),
         Err(e) => e.into_response(),
     }
 }
 
-async fn handle(st: &AppState, headers: &HeaderMap, body: Body) -> Result<BatchResponse, ApiError> {
+async fn handle(
+    st: &AppState,
+    peer: Option<std::net::SocketAddr>,
+    headers: &HeaderMap,
+    body: Body,
+) -> Result<BatchResponse, ApiError> {
     let received_at = chrono::Utc::now().timestamp_millis();
 
     // 1. Authenticate the key before doing any expensive work.
@@ -151,7 +158,23 @@ async fn handle(st: &AppState, headers: &HeaderMap, body: Body) -> Result<BatchR
         }
     }
 
-    // 6. Persist (one insert per batch). Failure -> 503 so the client retries;
+    // 6. Coarse location, once per batch. The client IP is resolved to the
+    //    names allowed by the project's geo_level and dropped right here:
+    //    it is never stored, logged or returned (also not in errors).
+    if !rows.is_empty() {
+        let geo = resolve(
+            st.geo.as_deref(),
+            info.geo_level,
+            client_ip(headers, peer, st.trust_proxy),
+        );
+        // Location rides on analytics consent: diagnostics events (which may
+        // be sent without it) never carry it.
+        for row in rows.iter_mut().filter(|r| r.purpose != "diagnostics") {
+            row.set_geo(&geo);
+        }
+    }
+
+    // 7. Persist (one insert per batch). Failure -> 503 so the client retries;
     //    ReplacingMergeTree deduplicates the re-sent events.
     if !rows.is_empty() {
         st.sink.insert_events(&rows).await?;

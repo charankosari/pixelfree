@@ -193,6 +193,14 @@ Never collected: screenshots or pixels, text/labels/content descriptions, view h
 advertising id, Android id or other device identifiers, device model, IP-derived data on the
 client, exception messages or stack traces, URLs, query strings, headers or bodies.
 
+### Coarse location (server-side)
+
+The SDK never reads device location and needs no location permission. If enabled for the
+project (dashboard → Team & privacy → Location detail; default: country + region), the
+**server** looks up the request IP in an offline GeoIP database, stores only country/region
+(optionally city) and **discards the IP**. Disclose this as “Coarse Location” in your
+app-store privacy labels.
+
 ## Delivery
 
 Batches (≤ 500 events, never mixing identities) go to `POST {endpoint}/v1/events/batch` with

@@ -97,6 +97,11 @@ pub struct EventRow {
     pub frozen_frames: Option<u32>,
     pub error_type: String,
     pub handled: Option<bool>,
+    /// Server-side coarse location (`''` = absent), see `geo.rs`. Derived from
+    /// the client IP once per batch; the IP itself is never part of a row.
+    pub geo_country: String,
+    pub geo_region: String,
+    pub geo_city: String,
     /// Event `ts` as reported by the device.
     pub client_ts: String,
     /// `ts + (received_at - sent_at)`: clock-skew corrected.
@@ -110,6 +115,12 @@ pub struct EventRow {
 }
 
 impl EventRow {
+    pub fn set_geo(&mut self, geo: &crate::geo::GeoFields) {
+        self.geo_country.clone_from(&geo.country);
+        self.geo_region.clone_from(&geo.region);
+        self.geo_city.clone_from(&geo.city);
+    }
+
     /// Build a row from an event that already passed `$defs/event` validation.
     pub fn from_validated(
         project_id: Uuid,
@@ -170,6 +181,9 @@ impl EventRow {
             frozen_frames: uint(event.get("frozen_frames")).and_then(|v| u32::try_from(v).ok()),
             error_type: s(event.get("error_type")),
             handled: event.get("handled").and_then(Value::as_bool),
+            geo_country: String::new(),
+            geo_region: String::new(),
+            geo_city: String::new(),
             client_ts: fmt_ts(client_ts),
             server_ts: fmt_ts(server_ts),
             sent_at: fmt_ts(env.sent_at),

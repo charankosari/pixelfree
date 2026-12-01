@@ -4,6 +4,7 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use pixelfree_server::geo::GeoLevel;
 use pixelfree_server::store::*;
 use serde_json::Value;
 use uuid::Uuid;
@@ -20,6 +21,8 @@ pub struct FakeAccounts {
     /// (project, user, role)
     pub members: Mutex<Vec<(Uuid, Uuid, Role)>>,
     pub retention: Mutex<Vec<(Uuid, u32)>>,
+    /// Explicit geo levels (absent = default `region`).
+    pub geo: Mutex<Vec<(Uuid, GeoLevel)>>,
     /// (project, entry), in insertion order.
     pub audit: Mutex<Vec<(Option<Uuid>, AuditEntry)>>,
 }
@@ -179,6 +182,22 @@ impl AccountStore for FakeAccounts {
     }
     async fn retention_projects(&self) -> StoreResult<Vec<(Uuid, u32)>> {
         Ok(self.retention.lock().unwrap().clone())
+    }
+    async fn geo_level(&self, project: Uuid) -> StoreResult<Option<GeoLevel>> {
+        Ok(Some(
+            self.geo
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|(p, _)| *p == project)
+                .map_or(GeoLevel::Region, |(_, l)| *l),
+        ))
+    }
+    async fn set_geo_level(&self, project: Uuid, level: GeoLevel) -> StoreResult<()> {
+        let mut g = self.geo.lock().unwrap();
+        g.retain(|(p, _)| *p != project);
+        g.push((project, level));
+        Ok(())
     }
     async fn audit(
         &self,

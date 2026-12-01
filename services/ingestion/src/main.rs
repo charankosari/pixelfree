@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use pixelfree_server::auth::{LoginLimiter, check_password_policy, hash_password, normalize_email};
@@ -59,15 +60,23 @@ async fn main() -> anyhow::Result<()> {
         validator: BatchValidator::new(),
         admin_token: cfg.admin_token.clone(),
         heatmap_min_sessions: cfg.heatmap_min_sessions,
+        geo: pixelfree_server::geo::load(cfg.geoip_db_path.as_deref()),
+        trust_proxy: cfg.trust_proxy,
+        geo_min_users: cfg.geo_min_users,
     });
 
     pixelfree_server::privacy::spawn_retention(state.accounts.clone(), state.eraser.clone());
 
     let listener = tokio::net::TcpListener::bind(&cfg.bind_addr).await?;
     tracing::info!(addr = %cfg.bind_addr, "pixelfree-server listening");
-    axum::serve(listener, router(state))
-        .with_graceful_shutdown(shutdown())
-        .await?;
+    // ConnectInfo provides the TCP peer address for coarse location; it is
+    // only ever resolved to a country/region/city and then dropped.
+    axum::serve(
+        listener,
+        router(state).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown())
+    .await?;
     Ok(())
 }
 

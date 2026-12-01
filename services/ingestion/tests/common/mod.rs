@@ -14,6 +14,7 @@ mod accounts;
 pub use accounts::{FakeAccounts, FakeEraser};
 
 use pixelfree_server::auth::{LoginLimiter, hash_password, new_token, session_expiry};
+use pixelfree_server::geo::{GeoCount, GeoInfo, GeoLevel, GeoResolver};
 use pixelfree_server::limits::{KeyCache, RateLimiter};
 use pixelfree_server::model::EventRow;
 use pixelfree_server::store::*;
@@ -26,6 +27,7 @@ use uuid::Uuid;
 pub const ADMIN: &str = "test-admin-token";
 pub const DEMO_PROJECT: Uuid = Uuid::from_u128(0x1);
 pub const MIN_SESSIONS: u64 = 5;
+pub const MIN_USERS: u64 = 5;
 
 /// In-memory project store. `accept_any` makes every key valid (fixture tests).
 #[derive(Default)]
@@ -33,6 +35,8 @@ pub struct FakeProjects {
     pub accept_any: bool,
     pub projects: Mutex<Vec<(Project, bool)>>,
     pub lookups: Mutex<u32>,
+    /// `geo_level` returned for every key (default `region`).
+    pub geo_level: Mutex<GeoLevel>,
 }
 
 impl FakeProjects {
@@ -64,10 +68,12 @@ impl FakeProjects {
 impl ProjectStore for FakeProjects {
     async fn lookup_key(&self, key: &str) -> StoreResult<Option<ProjectKeyInfo>> {
         *self.lookups.lock().unwrap() += 1;
+        let geo_level = *self.geo_level.lock().unwrap();
         if self.accept_any {
             return Ok(Some(ProjectKeyInfo {
                 project_id: DEMO_PROJECT,
                 enabled: true,
+                geo_level,
             }));
         }
         Ok(self
@@ -79,6 +85,7 @@ impl ProjectStore for FakeProjects {
             .map(|(p, en)| ProjectKeyInfo {
                 project_id: p.id,
                 enabled: *en,
+                geo_level,
             }))
     }
     async fn list_projects(&self) -> StoreResult<Vec<Project>> {
@@ -142,12 +149,33 @@ pub struct FakeAnalytics {
     pub heatmap_args: Mutex<Option<(String, u64)>>,
     pub issues: Mutex<UxIssues>,
     pub performance: Mutex<PerformanceReport>,
+    /// Returned by `geo`.
+    pub geo: Mutex<GeoData>,
+    /// Arguments of the last `geo` call: (level, country).
+    pub geo_args: Mutex<Option<(GeoLevel, Option<String>)>>,
+    /// `country` filter of every overview / sessions / funnel call, in order.
+    pub countries: Mutex<Vec<(String, Option<String>)>>,
+}
+
+impl FakeAnalytics {
+    fn country(&self, call: &str, c: Option<&str>) {
+        self.countries
+            .lock()
+            .unwrap()
+            .push((call.into(), c.map(str::to_string)));
+    }
 }
 
 #[async_trait]
 impl AnalyticsStore for FakeAnalytics {
-    async fn overview(&self, p: Uuid, _from: NaiveDate) -> StoreResult<(Vec<DayStats>, Totals)> {
+    async fn overview(
+        &self,
+        p: Uuid,
+        _from: NaiveDate,
+        country: Option<&str>,
+    ) -> StoreResult<(Vec<DayStats>, Totals)> {
         self.calls.lock().unwrap().push(("overview".into(), p));
+        self.country("overview", country);
         let today = Utc::now().date_naive().format("%Y-%m-%d").to_string();
         Ok((
             vec![DayStats {
@@ -163,8 +191,15 @@ impl AnalyticsStore for FakeAnalytics {
             },
         ))
     }
-    async fn sessions(&self, p: Uuid, _l: u32, _b: i64) -> StoreResult<Vec<SessionSummary>> {
+    async fn sessions(
+        &self,
+        p: Uuid,
+        _l: u32,
+        _b: i64,
+        country: Option<&str>,
+    ) -> StoreResult<Vec<SessionSummary>> {
         self.calls.lock().unwrap().push(("sessions".into(), p));
+        self.country("sessions", country);
         Ok(vec![])
     }
     async fn session_events(&self, p: Uuid, _s: Uuid) -> StoreResult<Vec<SessionEvent>> {
@@ -184,8 +219,10 @@ impl AnalyticsStore for FakeAnalytics {
         _s: &[FunnelStep],
         _w: u64,
         _f: NaiveDate,
+        country: Option<&str>,
     ) -> StoreResult<Vec<(u32, u64)>> {
         self.calls.lock().unwrap().push(("funnel".into(), p));
+        self.country("funnel", country);
         Ok(self.funnel_levels.lock().unwrap().clone())
     }
     async fn heatmap(
@@ -206,6 +243,50 @@ impl AnalyticsStore for FakeAnalytics {
     async fn performance(&self, p: Uuid, _f: NaiveDate) -> StoreResult<PerformanceReport> {
         self.calls.lock().unwrap().push(("performance".into(), p));
         Ok(self.performance.lock().unwrap().clone())
+    }
+    async fn geo(
+        &self,
+        p: Uuid,
+        _f: NaiveDate,
+        level: GeoLevel,
+        country: Option<&str>,
+    ) -> StoreResult<GeoData> {
+        self.calls.lock().unwrap().push(("geo".into(), p));
+        *self.geo_args.lock().unwrap() = Some((level, country.map(str::to_string)));
+        Ok(self.geo.lock().unwrap().clone())
+    }
+}
+
+/// Test resolver: 8.8.8.8 -> US, 49.36.x.x -> IN, 5.9.x.x -> DE, else nothing.
+pub struct FakeGeo;
+
+impl GeoResolver for FakeGeo {
+    fn lookup(&self, ip: std::net::IpAddr) -> Option<GeoInfo> {
+        let s = ip.to_string();
+        let (country, region, city) = if s == "8.8.8.8" {
+            ("US", "California", "Mountain View")
+        } else if s.starts_with("49.36.") {
+            ("IN", "Telangana", "Hyderabad")
+        } else if s.starts_with("5.9.") {
+            ("DE", "Saxony", "Falkenstein")
+        } else {
+            return None;
+        };
+        Some(GeoInfo {
+            country: country.into(),
+            region: region.into(),
+            city: city.into(),
+        })
+    }
+}
+
+pub fn geo_count(country: &str, region: &str, city: &str, users: u64, sessions: u64) -> GeoCount {
+    GeoCount {
+        country: country.into(),
+        region: region.into(),
+        city: city.into(),
+        users,
+        sessions,
     }
 }
 
@@ -265,6 +346,16 @@ impl Harness {
 }
 
 pub fn harness_with(projects: FakeProjects, rate_per_sec: f64, burst: f64) -> Harness {
+    harness_opts(projects, rate_per_sec, burst, true)
+}
+
+/// Like [`harness_with`], choosing `TRUST_PROXY`.
+pub fn harness_opts(
+    projects: FakeProjects,
+    rate_per_sec: f64,
+    burst: f64,
+    trust_proxy: bool,
+) -> Harness {
     let projects = Arc::new(projects);
     let sink = Arc::new(FakeSink::default());
     let analytics = Arc::new(FakeAnalytics::default());
@@ -282,6 +373,9 @@ pub fn harness_with(projects: FakeProjects, rate_per_sec: f64, burst: f64) -> Ha
         validator: BatchValidator::new(),
         admin_token: ADMIN.into(),
         heatmap_min_sessions: MIN_SESSIONS,
+        geo: Some(Arc::new(FakeGeo)),
+        trust_proxy,
+        geo_min_users: MIN_USERS,
     });
     Harness {
         app: router(state),

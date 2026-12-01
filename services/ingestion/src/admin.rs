@@ -18,6 +18,7 @@ use crate::auth::{
     Need, Principal, accessible_projects, authorize, project_json, require_superuser,
 };
 use crate::error::ApiError;
+use crate::geo::{GeoLevel, fold_k_anonymous, is_country_code};
 use crate::store::{DayStats, FunnelStep, Role};
 
 const MAX_DAYS: u32 = 90;
@@ -100,6 +101,23 @@ pub struct DaysQuery {
     days: Option<u32>,
 }
 
+#[derive(Deserialize)]
+pub struct DaysCountryQuery {
+    days: Option<u32>,
+    country: Option<String>,
+}
+
+/// Optional `country` filter: ISO 3166-1 alpha-2, `^[A-Z]{2}$` (400 otherwise).
+fn country_param(country: Option<&str>) -> Result<Option<&str>, ApiError> {
+    match country {
+        None => Ok(None),
+        Some(c) if is_country_code(c) => Ok(Some(c)),
+        Some(_) => Err(ApiError::bad_request(
+            "country must be an ISO 3166-1 alpha-2 code (^[A-Z]{2}$)",
+        )),
+    }
+}
+
 fn days_param(days: Option<u32>) -> Result<u32, ApiError> {
     let d = days.unwrap_or(7);
     if d == 0 || d > MAX_DAYS {
@@ -122,12 +140,13 @@ pub async fn overview(
     State(st): State<Arc<AppState>>,
     Extension(p): Extension<Principal>,
     Path(id): Path<String>,
-    Query(q): Query<DaysQuery>,
+    Query(q): Query<DaysCountryQuery>,
 ) -> Result<Response, ApiError> {
     let id = authorize(&st, &p, &id, Need::Read).await?;
     let days = days_param(q.days)?;
+    let country = country_param(q.country.as_deref())?;
     let from = from_date(days);
-    let (rows, totals) = st.analytics.overview(id, from).await?;
+    let (rows, totals) = st.analytics.overview(id, from, country).await?;
     // Fill missing days with zeros so the dashboard gets a dense series.
     let mut series = Vec::with_capacity(days as usize);
     let mut day = from;
@@ -152,6 +171,7 @@ pub struct SessionsQuery {
     limit: Option<u32>,
     /// Epoch ms; only sessions that started strictly before this are returned.
     before: Option<i64>,
+    country: Option<String>,
 }
 
 pub async fn sessions(
@@ -166,7 +186,8 @@ pub async fn sessions(
         return Err(ApiError::bad_request("limit must be 1..=500"));
     }
     let before = q.before.unwrap_or(i64::MAX);
-    let sessions = st.analytics.sessions(id, limit, before).await?;
+    let country = country_param(q.country.as_deref())?;
+    let sessions = st.analytics.sessions(id, limit, before, country).await?;
     let next_before = if sessions.len() == limit as usize {
         sessions.last().map(|s| s.start_ts)
     } else {
@@ -207,6 +228,7 @@ pub struct FunnelRequest {
     steps: Vec<FunnelStep>,
     window_ms: Option<u64>,
     days: Option<u32>,
+    country: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -230,9 +252,10 @@ pub async fn funnel(
         return Err(ApiError::bad_request("window_ms must be 1..=7776000000"));
     }
     let days = days_param(req.days)?;
+    let country = country_param(req.country.as_deref())?;
     let levels = st
         .analytics
-        .funnel(id, &req.steps, window_ms, from_date(days))
+        .funnel(id, &req.steps, window_ms, from_date(days), country)
         .await?;
     let results: Vec<FunnelStepResult> = req
         .steps
@@ -340,6 +363,60 @@ pub async fn issues(
     .into_response())
 }
 
+#[derive(Deserialize)]
+pub struct GeoQuery {
+    days: Option<u32>,
+    level: Option<String>,
+    country: Option<String>,
+}
+
+/// `GET /projects/{id}/geo?days=7&level=country|region|city&country=IN`:
+/// distinct users / sessions per coarse location. Groups with fewer than
+/// `GEO_MIN_USERS` users are folded into `"other"` buckets (see
+/// [`fold_k_anonymous`]); the raw small groups never leave the server.
+pub async fn geo(
+    State(st): State<Arc<AppState>>,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<String>,
+    Query(q): Query<GeoQuery>,
+) -> Result<Response, ApiError> {
+    let id = authorize(&st, &p, &id, Need::Read).await?;
+    let days = days_param(q.days)?;
+    let level = match q.level.as_deref().unwrap_or("country") {
+        "country" => GeoLevel::Country,
+        "region" => GeoLevel::Region,
+        "city" => GeoLevel::City,
+        _ => {
+            return Err(ApiError::bad_request(
+                "level must be country, region or city",
+            ));
+        }
+    };
+    let country = country_param(q.country.as_deref())?;
+    let data = st
+        .analytics
+        .geo(id, from_date(days), level, country)
+        .await?;
+    let countries = data.countries.into_iter().collect();
+    let regions = data
+        .regions
+        .into_iter()
+        .map(|(c, r, n)| ((c, r), n))
+        .collect();
+    let k = st.geo_min_users;
+    let rows = fold_k_anonymous(level, &data.rows, &countries, &regions, k);
+    Ok(Json(json!({
+        "days": days,
+        "level": level,
+        "country": country,
+        "min_users": k,
+        "total_users": data.total_users,
+        "total_sessions": data.total_sessions,
+        "rows": rows,
+    }))
+    .into_response())
+}
+
 fn validate_steps(steps: &[FunnelStep]) -> Result<(), ApiError> {
     if steps.is_empty() || steps.len() > MAX_FUNNEL_STEPS {
         return Err(ApiError::bad_request(format!(
@@ -402,5 +479,14 @@ mod tests {
         assert!(is_event_name("add_to_cart"));
         assert!(!is_event_name("AddToCart"));
         assert!(!is_event_name("1abc"));
+    }
+
+    #[test]
+    fn country_filter() {
+        assert_eq!(country_param(None).unwrap(), None);
+        assert_eq!(country_param(Some("IN")).unwrap(), Some("IN"));
+        for bad in ["in", "IND", "", "I", "1N", "other", "I N"] {
+            assert!(country_param(Some(bad)).is_err(), "{bad:?}");
+        }
     }
 }

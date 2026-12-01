@@ -42,6 +42,15 @@ impl KeyCache {
         entries.insert(key.to_string(), (Instant::now(), info.clone()));
         Ok(info)
     }
+
+    /// Drop cached entries of `project` (e.g. after its `geo_level` changed)
+    /// so the next batch sees the new settings immediately.
+    pub fn invalidate_project(&self, project: uuid::Uuid) {
+        self.entries
+            .lock()
+            .unwrap()
+            .retain(|_, (_, info)| info.as_ref().is_none_or(|i| i.project_id != project));
+    }
 }
 
 /// Token bucket per project key: `burst` capacity, refilled at `per_sec`

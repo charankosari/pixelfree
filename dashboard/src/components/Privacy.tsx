@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, fmtTime, type Api, type AuditEntry, type Member, type Role } from '../api';
+import { ApiError, fmtTime, type Api, type AuditEntry, type GeoLevel, type Member, type Role } from '../api';
 
 const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -21,6 +21,7 @@ export function PrivacyView({ api, project, role }: { api: Api; project: string;
       )}
       <Deletion api={api} project={project} owner={owner} onDone={bump} />
       <Retention api={api} project={project} owner={owner} onDone={bump} />
+      <LocationLevel api={api} project={project} owner={owner} onDone={bump} />
       <Audit api={api} project={project} refresh={refresh} />
     </>
   );
@@ -173,6 +174,57 @@ function Retention({ api, project, owner, onDone }: { api: Api; project: string;
       </div>
       <p className="note">Older events are deleted automatically by the server every hour.</p>
       {state && <p className="note" style={{ color: 'var(--good)' }}>{state}</p>}
+      {error && <div className="error">{error}</div>}
+    </div>
+  );
+}
+
+const GEO_LEVELS: { value: GeoLevel; label: string; hint: string }[] = [
+  { value: 'off', label: 'Off', hint: 'No location is recorded.' },
+  { value: 'country', label: 'Country', hint: 'e.g. India.' },
+  { value: 'region', label: 'Country + region (recommended)', hint: 'e.g. India › Telangana.' },
+  { value: 'city', label: 'Country + region + city', hint: 'e.g. Hyderabad. Small towns are folded into “Other” in reports.' },
+];
+
+function LocationLevel({ api, project, owner, onDone }: { api: Api; project: string; owner: boolean; onDone: () => void }) {
+  const [level, setLevel] = useState<GeoLevel | null>(null);
+  const [saved, setSaved] = useState<string>();
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    api.settings(project).then(
+      (s) => setLevel(s.geo_level ?? 'region'),
+      (e) => setError(msg(e)),
+    );
+  }, [api, project]);
+  const save = async (next: GeoLevel) => {
+    setError(undefined);
+    setSaved(undefined);
+    try {
+      await api.saveGeoLevel(project, next);
+      setLevel(next);
+      setSaved('Saved — applies to newly received events.');
+      onDone();
+    } catch (e) {
+      setError(msg(e));
+    }
+  };
+  const current = GEO_LEVELS.find((g) => g.value === level);
+  return (
+    <div className="card">
+      <h2>Location detail</h2>
+      <div className="controls">
+        <select value={level ?? 'region'} disabled={!owner || level === null} onChange={(e) => void save(e.target.value as GeoLevel)} aria-label="location detail">
+          {GEO_LEVELS.map((g) => (
+            <option key={g.value} value={g.value}>{g.label}</option>
+          ))}
+        </select>
+        {current && <span className="muted">{current.hint}</span>}
+      </div>
+      <p className="note">
+        Looked up on the server from the request IP, which is discarded immediately and never stored. No device location
+        permission is used. Disclose as “Coarse Location” in your app-store privacy labels.
+      </p>
+      {saved && <p className="note" style={{ color: 'var(--good)' }}>{saved}</p>}
       {error && <div className="error">{error}</div>}
     </div>
   );

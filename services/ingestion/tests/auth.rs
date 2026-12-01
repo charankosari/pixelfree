@@ -479,7 +479,7 @@ async fn settings_range_validation() {
     assert_eq!(st, 200);
     assert_eq!(
         json_body(resp).await,
-        json!({"retention_days": null, "max_retention_days": 90})
+        json!({"retention_days": null, "max_retention_days": 90, "geo_level": "region"})
     );
     for bad in [
         json!({"retention_days": 0}),

@@ -318,6 +318,14 @@ Warm starts are not reported yet.
 | Startup time, per-screen frame counts (**diagnostics only**) | |
 | App version/build, platform, OS **major** version, form factor | |
 
+### Coarse location (server-side)
+
+The SDK never reads device location and needs no location permission. If enabled for the
+project (dashboard → Team & privacy → Location detail; default: country + region), the
+**server** looks up the request IP in an offline GeoIP database, stores only country/region
+(optionally city) and **discards the IP**. Disclose this as “Coarse Location” in your
+app-store privacy labels.
+
 ## Lifecycle & delivery
 
 - Background/foreground map to `AppLifecycleListener.onHide` / `onShow`

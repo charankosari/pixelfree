@@ -105,6 +105,13 @@ screen (e.g. `product_card_3`). Coordinates use page space, so tap dots line up 
 On screens listed in `sensitiveScreens`, taps, scrolls and layout are never recorded. The
 screen view and your explicit `track()` calls are still kept, so funnels keep working.
 
+## Coarse location (server-side)
+
+The SDK never reads device location and needs no location permission. If enabled for the
+project (Team & privacy → Location detail; default: country + region), the **server** looks up
+the request IP in an offline GeoIP database, stores only country/region (optionally city) and
+**discards the IP**. Disclose this as “Coarse Location” in app-store privacy labels.
+
 ## What is never collected
 
 Screenshots, video, audio, text input, view text, accessibility labels, URLs/params,

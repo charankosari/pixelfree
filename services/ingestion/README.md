@@ -52,6 +52,9 @@ cargo clippy --all-targets -- -D warnings
 | `RATE_LIMIT_BURST` | `1000` | Bucket capacity per project key. |
 | `KEY_CACHE_TTL_SECS` | `30` | In-memory cache of project-key lookups (positive and negative). |
 | `HEATMAP_MIN_SESSIONS` | `5` | Privacy threshold for `/heatmap`: below this many distinct sessions with coordinate taps on the screen, cells and targets are withheld (`"suppressed": true`). |
+| `GEOIP_DB_PATH` | unset (geo disabled) | DB-IP City Lite `.mmdb` for [coarse location](#coarse-location-geo). Unset, missing or unreadable → the server starts normally with geo disabled (logged once at startup). Compose: `/geoip/dbip-city-lite.mmdb`. |
+| `TRUST_PROXY` | `false` | `true` = client IP is the **first** `X-Forwarded-For` address (fallback: TCP peer). Enable only behind a reverse proxy that overwrites the header, otherwise clients can choose their location. The dev compose sets `true` for testing. |
+| `GEO_MIN_USERS` | `5` | k-anonymity threshold for `/geo`: groups with fewer distinct users are folded into `"other"`. |
 | `RUST_LOG` | `info,tower_http=info` | `tracing` filter. |
 | `LOG_FORMAT` | text | `json` for structured JSON logs. |
 
@@ -75,7 +78,9 @@ Processing order:
 7. Each event validated individually against `$defs/event`; valid ones are inserted in
    one ClickHouse `INSERT … FORMAT JSONEachRow`. Insert failure → **503** (client retries;
    duplicates are removed by ReplacingMergeTree).
-8. **202** `{"accepted": n, "rejected": [{"index": i, "reason": "..."}]}`.
+8. Coarse location: the client IP is resolved once per batch to the fields allowed by the
+   project's `geo_level` and then dropped (see [Coarse location](#coarse-location-geo)).
+9. **202** `{"accepted": n, "rejected": [{"index": i, "reason": "..."}]}`.
 
 Clock skew: every row stores `client_ts` (event `ts`), `sent_at`, `received_at` and
 `server_ts = ts + (received_at - sent_at)`.
@@ -114,7 +119,7 @@ the `argon2` crate's default parameters, minimum password length 10). Users with
 | Capability | viewer | owner | superuser (`ADMIN_TOKEN` / `is_admin`) |
 |---|:-:|:-:|:-:|
 | `GET /projects` (only accessible projects, with `role`) | ✓ | ✓ | ✓ (all, role `owner`) |
-| overview, sessions, session events, screens, funnel, heatmap, issues, performance | ✓ | ✓ | ✓ |
+| overview, sessions, session events, screens, funnel, heatmap, issues, performance, geo | ✓ | ✓ | ✓ |
 | `GET …/settings`, `GET …/audit` | ✓ | ✓ | ✓ |
 | `GET/POST …/members`, `DELETE …/members/{user_id}` | — (403) | ✓ | ✓ |
 | `PUT …/settings`, `POST …/deletion` | — (403) | ✓ | ✓ |
@@ -197,8 +202,8 @@ curl -s -X DELETE -H "$T" localhost:8080/v1/admin/projects/$P/members/<user_id>
 | Method & path | Who | Description |
 |---|---|---|
 | `POST /v1/admin/projects/{id}/deletion` `{"anon_id":"<uuid>"}` | owner | "Delete my data" (GDPR / DPDP): **202** `{"status":"accepted","anon_id","events_matched"}`; **400** if `anon_id` is not a UUID |
-| `GET /v1/admin/projects/{id}/settings` | viewer | `{"retention_days": n \| null, "max_retention_days": 90}` |
-| `PUT /v1/admin/projects/{id}/settings` `{"retention_days": n \| null}` | owner | `n` integer 1..=90, or `null` = table default (90 days); the key is required; **400** otherwise. Returns the new settings |
+| `GET /v1/admin/projects/{id}/settings` | viewer | `{"retention_days": n \| null, "max_retention_days": 90, "geo_level": "off"\|"country"\|"region"\|"city"}` |
+| `PUT /v1/admin/projects/{id}/settings` `{"retention_days"?: n \| null, "geo_level"?: "…"}` | owner | Any subset of the two keys (at least one; other keys are ignored). `retention_days`: integer 1..=90, or `null` = table default (90 days); `geo_level`: `off\|country\|region\|city`. Each given key is validated (**400** otherwise). Audited as `settings.update` with `{key: {"from", "to"}}` for every given key. Returns the new settings. A `geo_level` change applies to newly received batches only (the key cache entry is dropped immediately) |
 | `GET /v1/admin/projects/{id}/audit?limit=100` | viewer | `[{"at","actor","action","details"}]` newest first, `limit` 1..=500 |
 
 ```sh
@@ -249,14 +254,15 @@ T='Authorization: Bearer dev-admin-token'; P=00000000-0000-4000-8000-00000000000
 |---|---|
 | `GET /projects` | `{"projects":[{id,name,public_key,created_at,role}]}` — only projects the caller can access |
 | `POST /projects` `{"name":"My app"}` | superuser only; **201** with the new project (incl. `role`) and a generated `pk_<32 hex>` key |
-| `GET /projects/{id}/overview?days=7` | `{project_id, days, series:[{day,sessions,users,events}], totals:{sessions,users,events}}` — `series` is dense (zero-filled), `days` 1..90 |
-| `GET /projects/{id}/sessions?limit=50&before=<ms>` | `{sessions:[{session_id,anon_id,start_ts,end_ts,duration_ms,event_count,screen_count,platform,ui_toolkit,app_version}], next_before}` newest first; pass `next_before` as `before` for the next page |
+| `GET /projects/{id}/overview?days=7&country=IN` | `{project_id, days, series:[{day,sessions,users,events}], totals:{sessions,users,events}}` — `series` is dense (zero-filled), `days` 1..90 |
+| `GET /projects/{id}/sessions?limit=50&before=<ms>&country=IN` | `{sessions:[{session_id,anon_id,start_ts,end_ts,duration_ms,event_count,screen_count,platform,ui_toolkit,app_version,country,region}], next_before}` newest first; pass `next_before` as `before` for the next page. `country`/`region` come from the session's first event that has one (`null` otherwise) |
 | `GET /projects/{id}/sessions/{session_id}/events` | `{session_id, events:[…]}` ordered by `seq`; 404 if empty |
 | `GET /projects/{id}/screens?days=7` | `{days, screens:[{screen_id,views,unique_sessions,avg_time_on_screen_ms}]}` |
 | `POST /projects/{id}/funnel` | see below |
 | `GET /projects/{id}/heatmap?screen_id=home&days=7` | tap heatmap of one screen, see below |
 | `GET /projects/{id}/issues?days=7` | suspected rage taps / dead taps, see below |
 | `GET /projects/{id}/performance?days=7` | `{days, requests, startup, frames, errors}` |
+| `GET /projects/{id}/geo?days=7&level=country&country=IN` | users / sessions per coarse location, k-anonymous, see [Coarse location](#coarse-location-geo) |
 | members, settings, deletion, audit | see [Accounts & authorization](#accounts--authorization) |
 
 ```sh
@@ -271,6 +277,11 @@ curl -s -H "$T" -H 'Content-Type: application/json' localhost:8080/v1/admin/proj
   "window_ms":1800000,"days":7}'
 # {"window_ms":1800000,"days":7,"steps":[{"index":0,"step":{...},"sessions":12},{"index":1,"step":{...},"sessions":5}]}
 ```
+
+**Country filter**: `overview`, `sessions` (query `country=XX`) and `funnel` (body
+`"country": "XX"`) accept an optional ISO 3166-1 alpha-2 code (`^[A-Z]{2}$`, else **400**).
+`overview` and `funnel` keep only events with `geo_country = XX`; `sessions` keeps sessions
+whose first known country is `XX`. Events without a location never match a filter.
 
 ### Heatmap — `GET /projects/{id}/heatmap?screen_id=<ident>&days=7`
 
@@ -363,6 +374,99 @@ Metric definitions:
   steps, `window_ms` ≤ 90 days. `sessions` for step *i* = sessions that reached at least
   step *i*. Events sharing a millisecond keep their `seq` order (timestamp =
   `ts_ms * 1000 + seq % 1000`).
+
+## Coarse location (geo)
+
+Server-side enrichment, no SDK changes (protocol README §8). **IP Geolocation by
+[DB-IP](https://db-ip.com)** — the free "IP to City Lite" database, licensed
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the attribution
+"IP Geolocation by DB-IP" must stay visible wherever location data is shown (dashboard docs).
+
+- **Client IP**: TCP peer (`ConnectInfo`, the server is run with
+  `into_make_service_with_connect_info`), or with `TRUST_PROXY=true` the first
+  `X-Forwarded-For` entry (spaces / `ip:port` / `[v6]:port` accepted; garbage → peer).
+  Private, loopback, link-local, CGNAT `100.64/10`, unspecified, documentation, benchmarking,
+  multicast, reserved, non-global IPv6 and IPv4-mapped private addresses resolve to nothing.
+- **The IP is never stored, logged, sent to ClickHouse/Postgres or put in an error
+  message.** It is resolved once per batch (`geo::resolve`) and dropped; only the names
+  below are copied onto the rows. `tests/geo.rs` asserts the IP string is absent from the
+  inserted rows and from error responses.
+- **Consent**: location is set only on events with `purpose` `analytics` or `replay`;
+  `diagnostics` events never carry it.
+- **Per-project level** — `projects.geo_level` (Postgres, default `region`, set via
+  `PUT …/settings`), cached together with the project key:
+
+  | `geo_level` | `geo_country` | `geo_region` | `geo_city` |
+  |---|:-:|:-:|:-:|
+  | `off` | — | — | — |
+  | `country` | ISO 3166-1 alpha-2, upper-case | — | — |
+  | `region` (default) | ✓ | English subdivision name | — |
+  | `city` | ✓ | ✓ | English city name |
+
+  ClickHouse columns: `geo_country`, `geo_region`, `geo_city` —
+  `LowCardinality(String) DEFAULT ''` (`''` = unknown / not collected). Changing the level
+  affects new data only; nothing is backfilled or erased.
+- **Database file**: memory-mapped (`maxminddb` `mmap` feature) rather than read into the
+  heap — the ~125 MB file then lives in the shared, evictable page cache and only pages
+  touched by lookups become resident. Loaded once at startup; if `GEOIP_DB_PATH` is unset,
+  missing or unreadable the server runs with geo disabled (one log line, no IP ever logged).
+
+### Download & monthly refresh
+
+DB-IP publishes a new Lite file every month. Download (current month, falling back to the
+previous month on 404) to `infra/geoip/dbip-city-lite.mmdb` (gitignored):
+
+```sh
+sh infra/geoip/download.sh                                          # Linux/macOS/Git Bash
+powershell -ExecutionPolicy Bypass -File infra/geoip/download.ps1   # Windows
+docker compose -f infra/docker-compose.yml restart server           # pick up the new file
+```
+
+Compose mounts `infra/geoip/` read-only at `/geoip` and sets
+`GEOIP_DB_PATH=/geoip/dbip-city-lite.mmdb`. Re-run the script monthly (e.g. cron on the 2nd)
+and restart the server. Existing databases need the migrations
+[`infra/postgres/migrations/003_geo.sql`](../../infra/postgres/migrations/003_geo.sql) and
+[`infra/clickhouse/migrations/004_geo.sql`](../../infra/clickhouse/migrations/004_geo.sql)
+(both idempotent; fresh installs get them from `init.sql`):
+
+```sh
+docker compose -f infra/docker-compose.yml exec -T postgres \
+  psql -U pixelfree -d pixelfree < infra/postgres/migrations/003_geo.sql
+docker compose -f infra/docker-compose.yml exec -T clickhouse \
+  clickhouse-client -u pixelfree --password pixelfree --multiquery < infra/clickhouse/migrations/004_geo.sql
+```
+
+### `GET /projects/{id}/geo?days=7&level=country|region|city&country=IN`
+
+Read access (viewer). `days` 1..90 (default 7), `level` default `country` (anything else
+→ **400**), optional `country` filter `^[A-Z]{2}$`. `users` = `uniqExact(anon_id)`,
+`sessions` = `uniqExact(session_id)` over events with a known country in the window.
+
+```sh
+curl -s -H "$T" "localhost:8080/v1/admin/projects/$P/geo?days=7&level=region"
+```
+```json
+{ "days": 7, "level": "region", "country": null, "min_users": 5,
+  "total_users": 240, "total_sessions": 610,
+  "rows": [
+    {"country": "IN", "region": "Telangana", "users": 120, "sessions": 300},
+    {"country": "US", "region": "California", "users": 40, "sessions": 90},
+    {"country": "IN", "region": "other", "users": 7, "sessions": 9},
+    {"country": "other", "region": null, "users": 3, "sessions": 3}
+  ] }
+```
+
+- Rows carry `region` only for `level=region|city` and `city` only for `level=city`
+  (`null` = unknown, e.g. a database entry without a subdivision).
+- **k-anonymity** (`GEO_MIN_USERS`, default 5), applied hierarchically on exact counts:
+  a group whose *country* has `< k` users goes to the global `{"country":"other"}` row; at
+  city level a group whose *(country, region)* has `< k` users goes to
+  `{country, "region":"other"}`; any remaining group with `< k` users goes to its parent's
+  `"other"` bucket (`{"country":"other"}`, `{country, "region":"other"}` or
+  `{country, region, "city":"other"}`). Bucket counts are sums of the folded groups.
+- Sorted by `users` desc, at most 200 rows. `total_users` / `total_sessions` cover **all**
+  events in the window (incl. unknown location; restricted to `country` when given), so
+  `total_users − Σ known` approximates "unknown".
 
 ## Storage
 

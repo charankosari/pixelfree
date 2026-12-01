@@ -3,7 +3,8 @@
 # Server: http://localhost:8080  (admin token: dev-admin-token, demo key: pk_demo_local)
 # Dashboard users: create with
 #   docker compose -f infra/docker-compose.yml exec server /pixelfree-server create-user --email E --password P [--admin]
-# Existing Postgres volumes need infra/postgres/migrations/*.sql applied (see services/ingestion/README.md).
+# Existing Postgres/ClickHouse volumes need infra/{postgres,clickhouse}/migrations/*.sql applied (see services/ingestion/README.md).
+# GeoIP: sh infra/geoip/download.sh (DB-IP City Lite, CC BY 4.0) before starting the server.
 
 name: pixelfree
 
@@ -59,10 +60,22 @@ services:
       RATE_LIMIT_PER_SEC: "200"
       RATE_LIMIT_BURST: "1000"
       HEATMAP_MIN_SESSIONS: "5"
+      # Coarse location (country/region/city) from the client IP; the IP is never stored.
+      # Download the database first: sh infra/geoip/download.sh (or download.ps1).
+      # Missing file -> server runs with geo disabled.
+      GEOIP_DB_PATH: /geoip/dbip-city-lite.mmdb
+      # Dev only: lets test scripts set X-Forwarded-For. In production enable it only
+      # behind a reverse proxy that overwrites X-Forwarded-For.
+      TRUST_PROXY: "true"
+      GEO_MIN_USERS: "5"
       RUST_LOG: info
     ports:
       # Host port is configurable if 8080 is taken: PIXELFREE_PORT=8090 docker compose up -d
       - "${PIXELFREE_PORT:-8080}:8080"
+    volumes:
+      # Directory mount (not the file) so a missing database does not make Docker
+      # create an empty directory in its place.
+      - ./geoip:/geoip:ro
     depends_on:
       clickhouse: { condition: service_healthy }
       postgres: { condition: service_healthy }

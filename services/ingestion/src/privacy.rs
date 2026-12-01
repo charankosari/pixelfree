@@ -19,6 +19,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::auth::{Need, Principal, authorize};
 use crate::error::ApiError;
+use crate::geo::GeoLevel;
 use crate::store::{AccountStore, EventEraser, StoreResult};
 
 /// The `events` table TTL; per-project retention can only be shorter.
@@ -61,8 +62,18 @@ pub async fn delete_user_data(
         .into_response())
 }
 
-fn settings_json(days: Option<u32>) -> Value {
-    json!({ "retention_days": days, "max_retention_days": MAX_RETENTION_DAYS })
+fn settings_json(days: Option<u32>, geo: GeoLevel) -> Value {
+    json!({
+        "retention_days": days,
+        "max_retention_days": MAX_RETENTION_DAYS,
+        "geo_level": geo,
+    })
+}
+
+async fn current_settings(st: &AppState, id: Uuid) -> Result<(Option<u32>, GeoLevel), ApiError> {
+    let days = st.accounts.retention_days(id).await?;
+    let geo = st.accounts.geo_level(id).await?.unwrap_or_default();
+    Ok((days, geo))
 }
 
 /// `GET /projects/{id}/settings` (viewer).
@@ -72,8 +83,44 @@ pub async fn get_settings(
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     let id = authorize(&st, &p, &id, Need::Read).await?;
-    let days = st.accounts.retention_days(id).await?;
-    Ok(Json(settings_json(days)).into_response())
+    let (days, geo) = current_settings(&st, id).await?;
+    Ok(Json(settings_json(days, geo)).into_response())
+}
+
+/// A validated settings change: each member is `Some` when its key was given.
+#[derive(Debug, PartialEq)]
+pub struct SettingsUpdate {
+    pub retention_days: Option<Option<u32>>,
+    pub geo_level: Option<GeoLevel>,
+}
+
+/// Validates a settings body: an object with any subset of
+/// `retention_days` (integer `1..=90` or `null`) and `geo_level`
+/// (`off|country|region|city`); at least one of them is required. Other
+/// keys (e.g. `max_retention_days` echoed back from a GET) are ignored.
+pub fn parse_settings(body: &Value) -> Result<SettingsUpdate, ApiError> {
+    if !body.is_object() {
+        return Err(ApiError::bad_request("settings body must be a JSON object"));
+    }
+    let retention_days = match body.get("retention_days") {
+        None => None,
+        Some(_) => Some(parse_retention(body)?),
+    };
+    let geo_level = match body.get("geo_level") {
+        None => None,
+        Some(v) => Some(v.as_str().and_then(GeoLevel::parse).ok_or_else(|| {
+            ApiError::bad_request("geo_level must be one of off, country, region, city")
+        })?),
+    };
+    if retention_days.is_none() && geo_level.is_none() {
+        return Err(ApiError::bad_request(
+            "body must contain retention_days and/or geo_level",
+        ));
+    }
+    Ok(SettingsUpdate {
+        retention_days,
+        geo_level,
+    })
 }
 
 /// Validates the `retention_days` member of a settings body: an integer
@@ -95,7 +142,8 @@ pub fn parse_retention(body: &Value) -> Result<Option<u32>, ApiError> {
     }
 }
 
-/// `PUT /projects/{id}/settings {"retention_days": n|null}` (owner).
+/// `PUT /projects/{id}/settings {"retention_days"?: n|null, "geo_level"?: "…"}`
+/// (owner). A `geo_level` change applies to newly ingested batches only.
 pub async fn put_settings(
     State(st): State<Arc<AppState>>,
     Extension(p): Extension<Principal>,
@@ -104,18 +152,36 @@ pub async fn put_settings(
 ) -> Result<Response, ApiError> {
     let id = authorize(&st, &p, &id, Need::Owner).await?;
     let Json(body) = body.map_err(|e| ApiError::bad_request(e.body_text()))?;
-    let days = parse_retention(&body)?;
-    let before = st.accounts.retention_days(id).await?;
-    st.accounts.set_retention_days(id, days).await?;
+    let update = parse_settings(&body)?;
+    let (days_before, geo_before) = current_settings(&st, id).await?;
+    let mut details = serde_json::Map::new();
+    if let Some(days) = update.retention_days {
+        st.accounts.set_retention_days(id, days).await?;
+        details.insert(
+            "retention_days".into(),
+            json!({ "from": days_before, "to": days }),
+        );
+    }
+    if let Some(level) = update.geo_level {
+        st.accounts.set_geo_level(id, level).await?;
+        // Ingestion caches the level with the project key; drop it so the
+        // next batch already uses the new level.
+        st.key_cache.invalidate_project(id);
+        details.insert(
+            "geo_level".into(),
+            json!({ "from": geo_before, "to": level }),
+        );
+    }
     st.accounts
         .audit(
             Some(id),
             &p.actor(),
             "settings.update",
-            json!({ "retention_days": { "from": before, "to": days } }),
+            Value::Object(details),
         )
         .await?;
-    Ok(Json(settings_json(days)).into_response())
+    let (days, geo) = current_settings(&st, id).await?;
+    Ok(Json(settings_json(days, geo)).into_response())
 }
 
 #[derive(Deserialize)]
@@ -228,6 +294,48 @@ mod tests {
             json!({}),
         ] {
             assert!(parse_retention(&bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn settings_subsets() {
+        assert_eq!(
+            parse_settings(&json!({"geo_level": "city"})).unwrap(),
+            SettingsUpdate {
+                retention_days: None,
+                geo_level: Some(GeoLevel::City)
+            }
+        );
+        assert_eq!(
+            parse_settings(&json!({"retention_days": null})).unwrap(),
+            SettingsUpdate {
+                retention_days: Some(None),
+                geo_level: None
+            }
+        );
+        assert_eq!(
+            parse_settings(
+                &json!({"retention_days": 30, "geo_level": "off", "max_retention_days": 90})
+            )
+            .unwrap(),
+            SettingsUpdate {
+                retention_days: Some(Some(30)),
+                geo_level: Some(GeoLevel::Off)
+            }
+        );
+        for bad in [
+            json!({}),
+            json!({"max_retention_days": 90}),
+            json!({"geo_level": "street"}),
+            json!({"geo_level": "City"}),
+            json!({"geo_level": null}),
+            json!({"geo_level": 2}),
+            json!({"geo_level": "city", "retention_days": 0}),
+            json!({"retention_days": 30, "geo_level": "x"}),
+            json!([]),
+            json!("city"),
+        ] {
+            assert!(parse_settings(&bad).is_err(), "{bad}");
         }
     }
 }

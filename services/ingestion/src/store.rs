@@ -6,6 +6,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::geo::{GeoCount, GeoLevel};
 use crate::model::EventRow;
 
 #[derive(Debug, thiserror::Error)]
@@ -25,6 +26,8 @@ pub type StoreResult<T> = Result<T, StoreError>;
 pub struct ProjectKeyInfo {
     pub project_id: Uuid,
     pub enabled: bool,
+    /// How much coarse location to store for new events.
+    pub geo_level: GeoLevel,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -84,6 +87,9 @@ pub struct SessionSummary {
     pub platform: String,
     pub ui_toolkit: String,
     pub app_version: String,
+    /// `geo_country` / `geo_region` of the session's first event that has one.
+    pub country: Option<String>,
+    pub region: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -264,6 +270,23 @@ pub struct PerformanceReport {
     pub errors: Vec<ErrorStats>,
 }
 
+/// Raw `/geo` counts; k-anonymity folding happens in the handler.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GeoData {
+    /// Groups at the requested level (only events with a known country).
+    pub rows: Vec<GeoCount>,
+    /// Exact users per country (filled for `region` / `city`).
+    pub countries: Vec<(String, u64)>,
+    /// Exact users per (country, region) (filled for `city`).
+    pub regions: Vec<(String, String, u64)>,
+    /// All users / sessions in the window (incl. unknown location),
+    /// restricted to `country` when given.
+    pub total_users: u64,
+    pub total_sessions: u64,
+}
+
+/// `country`: optional ISO 3166-1 alpha-2 filter on `geo_country`
+/// (already validated as `^[A-Z]{2}$`).
 #[async_trait]
 pub trait AnalyticsStore: Send + Sync {
     /// Per-day stats for days `>= from` (UTC) plus totals over the whole range.
@@ -271,12 +294,14 @@ pub trait AnalyticsStore: Send + Sync {
         &self,
         project: Uuid,
         from: NaiveDate,
+        country: Option<&str>,
     ) -> StoreResult<(Vec<DayStats>, Totals)>;
     async fn sessions(
         &self,
         project: Uuid,
         limit: u32,
         before_ms: i64,
+        country: Option<&str>,
     ) -> StoreResult<Vec<SessionSummary>>;
     async fn session_events(&self, project: Uuid, session: Uuid) -> StoreResult<Vec<SessionEvent>>;
     async fn screens(&self, project: Uuid, from: NaiveDate) -> StoreResult<Vec<ScreenStats>>;
@@ -287,6 +312,7 @@ pub trait AnalyticsStore: Send + Sync {
         steps: &[FunnelStep],
         window_ms: u64,
         from: NaiveDate,
+        country: Option<&str>,
     ) -> StoreResult<Vec<(u32, u64)>>;
     /// Tap heatmap for one screen since `from`. Implementations may skip the
     /// `cells` / `targets` queries when `sessions < min_sessions`.
@@ -300,6 +326,14 @@ pub trait AnalyticsStore: Send + Sync {
     /// Suspected rage / dead taps since `from` (heuristics, see README).
     async fn issues(&self, project: Uuid, from: NaiveDate) -> StoreResult<UxIssues>;
     async fn performance(&self, project: Uuid, from: NaiveDate) -> StoreResult<PerformanceReport>;
+    /// Users / sessions per location at `level` (`country|region|city`).
+    async fn geo(
+        &self,
+        project: Uuid,
+        from: NaiveDate,
+        level: GeoLevel,
+        country: Option<&str>,
+    ) -> StoreResult<GeoData>;
 }
 
 // ---------------------------------------------------------------- accounts
@@ -394,6 +428,9 @@ pub trait AccountStore: Send + Sync {
     async fn set_retention_days(&self, project: Uuid, days: Option<u32>) -> StoreResult<()>;
     /// Projects with an explicit `retention_days`.
     async fn retention_projects(&self) -> StoreResult<Vec<(Uuid, u32)>>;
+    /// `projects.geo_level` (`None` for an unknown project).
+    async fn geo_level(&self, project: Uuid) -> StoreResult<Option<GeoLevel>>;
+    async fn set_geo_level(&self, project: Uuid, level: GeoLevel) -> StoreResult<()>;
 
     async fn audit(
         &self,
