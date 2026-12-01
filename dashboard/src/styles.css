@@ -1,0 +1,120 @@
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --border: #e3e6eb;
+  --grid: #eceef2;
+  --text: #16181d;
+  --text-2: #5b6170;
+  --text-3: #8a90a0;
+  --accent: #2f5fd0;
+  --mark: #3b6fe0;
+  --mark-hover: #2350b8;
+  --mark-soft: #dbe5fb;
+  --tap: #e0569b;
+  --critical: #c8322b;
+  --warning: #b86e00;
+  --good: #1f8a4c;
+  --radius: 10px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1115;
+    --surface: #171a20;
+    --border: #2a2f3a;
+    --grid: #232833;
+    --text: #e9ebf0;
+    --text-2: #a8afbf;
+    --text-3: #7b8394;
+    --accent: #7ea2f5;
+    --mark: #6f96f2;
+    --mark-hover: #9ab6f7;
+    --mark-soft: #23304d;
+    --tap: #f07ab4;
+    --critical: #f0726b;
+    --warning: #e0a24a;
+    --good: #4cc483;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+button, input, select { font: inherit; color: inherit; }
+button {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 6px 12px; cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+input, select {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px;
+}
+a { color: var(--accent); }
+.app { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
+.sidebar { border-right: 1px solid var(--border); background: var(--surface); padding: 16px; display: flex; flex-direction: column; gap: 4px; }
+.brand { font-weight: 700; font-size: 16px; margin-bottom: 12px; }
+.brand small { display: block; font-weight: 400; color: var(--text-3); font-size: 12px; }
+.nav button { display: block; width: 100%; text-align: left; border: none; background: none; padding: 8px 10px; border-radius: 8px; }
+.nav button.active { background: var(--mark-soft); color: var(--accent); font-weight: 600; }
+.main { padding: 24px 28px; min-width: 0; }
+.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 20px; }
+.toolbar h1 { font-size: 20px; margin: 0 auto 0 0; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
+.card h2 { font-size: 14px; margin: 0 0 12px; color: var(--text-2); font-weight: 600; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.tile { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+.tile .label { color: var(--text-2); font-size: 12px; }
+.tile .value { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--grid); }
+th { color: var(--text-2); font-weight: 500; font-size: 12px; }
+td.num, th.num { text-align: right; }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover td { background: var(--mark-soft); }
+.muted { color: var(--text-3); }
+.error { color: var(--critical); background: color-mix(in srgb, var(--critical) 10%, transparent); padding: 10px 12px; border-radius: 8px; margin-bottom: 16px; }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; background: var(--grid); color: var(--text-2); }
+.badge.warn { background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--warning); }
+.badge.crit { background: color-mix(in srgb, var(--critical) 15%, transparent); color: var(--critical); }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart .tip {
+  position: absolute; pointer-events: none; background: var(--text); color: var(--bg);
+  padding: 6px 10px; border-radius: 6px; font-size: 12px; white-space: nowrap; transform: translate(-50%, -110%);
+}
+.login { max-width: 420px; margin: 12vh auto; }
+.login label { display: block; margin: 12px 0 4px; color: var(--text-2); font-size: 12px; }
+.login input { width: 100%; }
+.replay { display: grid; grid-template-columns: 300px 1fr; gap: 20px; align-items: start; }
+.phone {
+  width: 280px; height: 560px; border: 10px solid var(--text); border-radius: 36px; position: relative;
+  background: var(--surface); overflow: hidden;
+}
+.phone .bar { height: 44px; display: flex; align-items: center; justify-content: center; font-weight: 600; border-bottom: 1px solid var(--grid); font-size: 13px; padding: 0 12px; text-align: center; }
+.phone .block { background: var(--grid); border-radius: 6px; margin: 10px 14px; }
+.phone .sensitive { position: absolute; inset: 44px 0 0; display: grid; place-items: center; background: repeating-linear-gradient(45deg, var(--grid) 0 8px, transparent 8px 16px); color: var(--text-2); text-align: center; padding: 20px; }
+.phone .bg { position: absolute; inset: 0; background: color-mix(in srgb, var(--text) 70%, transparent); color: var(--bg); display: grid; place-items: center; font-weight: 600; }
+.tapdot { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; border: 3px solid var(--tap); background: color-mix(in srgb, var(--tap) 25%, transparent); animation: pulse .6s ease-out; }
+.taplabel { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; font-size: 12px; }
+.taplabel span { background: var(--text); color: var(--bg); padding: 3px 8px; border-radius: 6px; }
+@keyframes pulse { from { transform: scale(.4); opacity: .2; } to { transform: scale(1); opacity: 1; } }
+.timeline { max-height: 560px; overflow: auto; }
+.timeline li { list-style: none; padding: 6px 10px; border-radius: 6px; cursor: pointer; display: grid; grid-template-columns: 60px 130px 1fr; gap: 8px; }
+.timeline li.current { background: var(--mark-soft); }
+.timeline li.future { opacity: .45; }
+.timeline ul { margin: 0; padding: 0; }
+.controls { display: flex; gap: 8px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
+.note { font-size: 12px; color: var(--text-3); margin-top: 8px; }
+.funnel-step { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; flex-wrap: wrap; }
+@media (max-width: 860px) {
+  .app { grid-template-columns: 1fr; }
+  .sidebar { border-right: none; border-bottom: 1px solid var(--border); }
+  .replay { grid-template-columns: 1fr; }
+  .main { padding: 16px; }
+}

@@ -1,0 +1,440 @@
+//! ClickHouse over its HTTP interface.
+//!
+//! * Inserts: `INSERT INTO events FORMAT JSONEachRow`, one request per batch.
+//! * Queries: SQL in the POST body, user-supplied values passed exclusively as
+//!   typed query parameters (`{name:Type}` placeholders + `param_name=` URL
+//!   parameters), so no user input is ever concatenated into SQL.
+//! * All reads use `FINAL` so results are exact even before
+//!   ReplacingMergeTree has merged away retried duplicates.
+
+use std::time::Duration;
+
+use async_trait::async_trait;
+use chrono::NaiveDate;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use uuid::Uuid;
+
+use crate::model::EventRow;
+use crate::store::{
+    AnalyticsStore, DayStats, EventSink, FunnelStep, ScreenStats, SessionEvent, SessionSummary,
+    StoreError, StoreResult, Totals,
+};
+
+#[derive(Clone)]
+pub struct ClickHouse {
+    http: reqwest::Client,
+    url: String,
+    user: String,
+    password: String,
+    database: String,
+}
+
+type Params = Vec<(String, String)>;
+
+impl ClickHouse {
+    pub fn new(url: &str, user: &str, password: &str, database: &str) -> anyhow::Result<Self> {
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            .connect_timeout(Duration::from_secs(5))
+            .build()?;
+        Ok(Self {
+            http,
+            url: url.trim_end_matches('/').to_string(),
+            user: user.to_string(),
+            password: password.to_string(),
+            database: database.to_string(),
+        })
+    }
+
+    fn request(&self, mut params: Params, body: String) -> reqwest::RequestBuilder {
+        params.push(("database".into(), self.database.clone()));
+        self.http
+            .post(format!("{}/", self.url))
+            .header("X-ClickHouse-User", &self.user)
+            .header("X-ClickHouse-Key", &self.password)
+            .query(&params)
+            .body(body)
+    }
+
+    async fn send(&self, params: Params, body: String) -> StoreResult<String> {
+        let resp = self
+            .request(params, body)
+            .send()
+            .await
+            .map_err(StoreError::new)?;
+        let status = resp.status();
+        let text = resp.text().await.map_err(StoreError::new)?;
+        if !status.is_success() {
+            // ClickHouse error text may echo SQL but never row data we sent
+            // for SELECTs; for INSERTs we truncate to avoid logging payloads.
+            let snippet: String = text.chars().take(300).collect();
+            return Err(StoreError(format!("clickhouse HTTP {status}: {snippet}")));
+        }
+        Ok(text)
+    }
+
+    /// Run a `SELECT … FORMAT JSON` with typed parameters.
+    async fn select<T: DeserializeOwned>(&self, sql: &str, params: Params) -> StoreResult<Vec<T>> {
+        #[derive(Deserialize)]
+        struct JsonOut<T> {
+            data: Vec<T>,
+        }
+        let mut p: Params = params
+            .into_iter()
+            .map(|(k, v)| (format!("param_{k}"), v))
+            .collect();
+        p.push(("output_format_json_quote_64bit_integers".into(), "0".into()));
+        p.push(("output_format_json_quote_denormals".into(), "0".into()));
+        p.push(("readonly".into(), "2".into()));
+        let text = self.send(p, format!("{sql}\nFORMAT JSON")).await?;
+        let out: JsonOut<T> = serde_json::from_str(&text)
+            .map_err(|e| StoreError(format!("bad clickhouse response: {e}")))?;
+        Ok(out.data)
+    }
+
+    pub async fn ping(&self) -> StoreResult<()> {
+        self.send(vec![], "SELECT 1".into()).await.map(|_| ())
+    }
+}
+
+#[async_trait]
+impl EventSink for ClickHouse {
+    async fn insert_events(&self, rows: &[EventRow]) -> StoreResult<()> {
+        let mut body = String::with_capacity(rows.len() * 512);
+        for r in rows {
+            body.push_str(&serde_json::to_string(r).map_err(StoreError::new)?);
+            body.push('\n');
+        }
+        let params = vec![
+            (
+                "query".into(),
+                "INSERT INTO events FORMAT JSONEachRow".into(),
+            ),
+            ("input_format_skip_unknown_fields".into(), "0".into()),
+        ];
+        self.send(params, body).await.map(|_| ()).map_err(|e| {
+            // ClickHouse parse errors can quote row data: keep only the HTTP
+            // status and the numeric error code, never payload content.
+            let head = e.0.split(": ").next().unwrap_or_default().to_string();
+            let code =
+                e.0.split("Code: ")
+                    .nth(1)
+                    .and_then(|s| s.split('.').next())
+                    .unwrap_or("?");
+            StoreError(format!("insert failed ({head}, code {code})"))
+        })
+    }
+}
+
+fn pid(project: Uuid) -> (String, String) {
+    ("project_id".into(), project.to_string())
+}
+
+fn date(from: NaiveDate) -> (String, String) {
+    ("from_date".into(), from.format("%Y-%m-%d").to_string())
+}
+
+#[derive(Deserialize)]
+struct RawSessionEvent {
+    id: String,
+    seq: u64,
+    #[serde(rename = "type")]
+    event_type: String,
+    purpose: String,
+    cts: i64,
+    sts: i64,
+    screen_id: String,
+    prev_screen_id: String,
+    layout_id: String,
+    sensitive: Option<bool>,
+    target_id: String,
+    x: Option<f64>,
+    y: Option<f64>,
+    max_offset_y: Option<f64>,
+    duration_ms: Option<u64>,
+    foreground_ms: Option<u64>,
+    name: String,
+    props: String,
+    error_type: String,
+    handled: Option<bool>,
+}
+
+fn opt(s: String) -> Option<String> {
+    if s.is_empty() { None } else { Some(s) }
+}
+
+#[async_trait]
+impl AnalyticsStore for ClickHouse {
+    async fn overview(
+        &self,
+        project: Uuid,
+        from: NaiveDate,
+    ) -> StoreResult<(Vec<DayStats>, Totals)> {
+        let days = self
+            .select::<DayStats>(
+                "SELECT toString(toDate(server_ts)) AS day,
+                        uniqExact(session_id) AS sessions,
+                        uniqExact(anon_id) AS users,
+                        count() AS n_events
+                 FROM events FINAL
+                 WHERE project_id = {project_id:UUID} AND toDate(server_ts) >= {from_date:Date}
+                 GROUP BY day ORDER BY day",
+                vec![pid(project), date(from)],
+            )
+            .await?;
+        let totals = self
+            .select::<Totals>(
+                "SELECT uniqExact(session_id) AS sessions,
+                        uniqExact(anon_id) AS users,
+                        count() AS n_events
+                 FROM events FINAL
+                 WHERE project_id = {project_id:UUID} AND toDate(server_ts) >= {from_date:Date}",
+                vec![pid(project), date(from)],
+            )
+            .await?
+            .into_iter()
+            .next()
+            .unwrap_or_default();
+        Ok((days, totals))
+    }
+
+    async fn sessions(
+        &self,
+        project: Uuid,
+        limit: u32,
+        before_ms: i64,
+    ) -> StoreResult<Vec<SessionSummary>> {
+        #[derive(Deserialize)]
+        struct Raw {
+            sid: String,
+            anon: String,
+            start_ts: i64,
+            duration_ms: i64,
+            event_count: u64,
+            screen_count: u64,
+            plat: String,
+            toolkit: String,
+            appv: String,
+        }
+        let rows = self
+            .select::<Raw>(
+                "SELECT toString(session_id) AS sid,
+                        toString(argMin(anon_id, seq)) AS anon,
+                        toUnixTimestamp64Milli(min(server_ts)) AS start_ts,
+                        toUnixTimestamp64Milli(max(client_ts)) - toUnixTimestamp64Milli(min(client_ts)) AS duration_ms,
+                        count() AS event_count,
+                        countIf(type = 'screen_view') AS screen_count,
+                        argMin(platform, seq) AS plat,
+                        argMin(ui_toolkit, seq) AS toolkit,
+                        argMin(app_version, seq) AS appv
+                 FROM events FINAL
+                 WHERE project_id = {project_id:UUID}
+                 GROUP BY session_id
+                 HAVING start_ts < {before:Int64}
+                 ORDER BY start_ts DESC, sid DESC
+                 LIMIT {limit:UInt32}",
+                vec![pid(project), ("before".into(), before_ms.to_string()), ("limit".into(), limit.to_string())],
+            )
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| SessionSummary {
+                session_id: r.sid,
+                anon_id: r.anon,
+                start_ts: r.start_ts,
+                end_ts: r.start_ts + r.duration_ms,
+                duration_ms: r.duration_ms,
+                event_count: r.event_count,
+                screen_count: r.screen_count,
+                platform: r.plat,
+                ui_toolkit: r.toolkit,
+                app_version: r.appv,
+            })
+            .collect())
+    }
+
+    async fn session_events(&self, project: Uuid, session: Uuid) -> StoreResult<Vec<SessionEvent>> {
+        let rows = self
+            .select::<RawSessionEvent>(
+                "SELECT toString(event_id) AS id, seq, type, purpose,
+                        toUnixTimestamp64Milli(client_ts) AS cts,
+                        toUnixTimestamp64Milli(server_ts) AS sts,
+                        screen_id, prev_screen_id, layout_id, sensitive, target_id, x, y,
+                        max_offset_y, duration_ms, foreground_ms, name, props, error_type, handled
+                 FROM events FINAL
+                 WHERE project_id = {project_id:UUID} AND session_id = {session_id:UUID}
+                 ORDER BY seq, cts, id
+                 LIMIT 10000",
+                vec![pid(project), ("session_id".into(), session.to_string())],
+            )
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| SessionEvent {
+                id: r.id,
+                seq: r.seq,
+                event_type: r.event_type,
+                purpose: r.purpose,
+                client_ts: r.cts,
+                server_ts: r.sts,
+                screen_id: opt(r.screen_id),
+                prev_screen_id: opt(r.prev_screen_id),
+                layout_id: opt(r.layout_id),
+                sensitive: r.sensitive,
+                target_id: opt(r.target_id),
+                x: r.x,
+                y: r.y,
+                max_offset_y: r.max_offset_y,
+                duration_ms: r.duration_ms,
+                foreground_ms: r.foreground_ms,
+                name: opt(r.name),
+                props: if r.props.is_empty() {
+                    None
+                } else {
+                    serde_json::from_str(&r.props).ok()
+                },
+                error_type: opt(r.error_type),
+                handled: r.handled,
+            })
+            .collect())
+    }
+
+    async fn screens(&self, project: Uuid, from: NaiveDate) -> StoreResult<Vec<ScreenStats>> {
+        #[derive(Deserialize)]
+        struct Raw {
+            scr: String,
+            views: u64,
+            uniq_sessions: u64,
+            avg_ms: Option<f64>,
+        }
+        let rows = self
+            .select::<Raw>(
+                "SELECT screen_id AS scr,
+                        count() AS views,
+                        uniqExact(session_id) AS uniq_sessions,
+                        avgIf(next_ts - cts, isNotNull(next_ts) AND next_ts >= cts) AS avg_ms
+                 FROM
+                 (
+                     SELECT screen_id, session_id, type,
+                            toInt64(toUnixTimestamp64Milli(client_ts)) AS cts,
+                            leadInFrame(toNullable(toInt64(toUnixTimestamp64Milli(client_ts))), 1)
+                                OVER (PARTITION BY session_id ORDER BY seq ASC
+                                      ROWS BETWEEN CURRENT ROW AND 1 FOLLOWING) AS next_ts
+                     FROM events FINAL
+                     WHERE project_id = {project_id:UUID}
+                       AND toDate(server_ts) >= {from_date:Date}
+                       AND type IN ('screen_view', 'app_background')
+                 )
+                 WHERE type = 'screen_view'
+                 GROUP BY scr
+                 ORDER BY views DESC, scr
+                 LIMIT 1000",
+                vec![pid(project), date(from)],
+            )
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| ScreenStats {
+                screen_id: r.scr,
+                views: r.views,
+                unique_sessions: r.uniq_sessions,
+                avg_time_on_screen_ms: r.avg_ms.filter(|v| v.is_finite()),
+            })
+            .collect())
+    }
+
+    async fn funnel(
+        &self,
+        project: Uuid,
+        steps: &[FunnelStep],
+        window_ms: u64,
+        from: NaiveDate,
+    ) -> StoreResult<Vec<(u32, u64)>> {
+        #[derive(Deserialize)]
+        struct Raw {
+            level: u32,
+            n: u64,
+        }
+        let (conds, mut params) = funnel_conditions(steps);
+        params.push(pid(project));
+        params.push(date(from));
+        // The funnel timestamp is `ts_ms * 1000 + seq % 1000` so that events
+        // sharing a millisecond keep their in-session order; the window is
+        // scaled accordingly. `window_ms` is a validated u64 (not user text)
+        // and must be a literal because aggregate parameters cannot be bound.
+        let sql = format!(
+            "SELECT level, count() AS n
+             FROM
+             (
+                 SELECT session_id,
+                        windowFunnel({window})(
+                            toUInt64(toUnixTimestamp64Milli(client_ts)) * 1000 + (seq % 1000),
+                            {conds}) AS level
+                 FROM events FINAL
+                 WHERE project_id = {{project_id:UUID}} AND toDate(server_ts) >= {{from_date:Date}}
+                 GROUP BY session_id
+             )
+             GROUP BY level ORDER BY level",
+            window = window_ms.saturating_mul(1000),
+        );
+        let rows = self.select::<Raw>(&sql, params).await?;
+        Ok(rows.into_iter().map(|r| (r.level, r.n)).collect())
+    }
+}
+
+/// Build the `windowFunnel` condition list. Only the *shape* depends on the
+/// request (number of steps / which optional filters are present); every value
+/// is a bound `String` parameter.
+pub fn funnel_conditions(steps: &[FunnelStep]) -> (String, Params) {
+    let mut conds = Vec::with_capacity(steps.len());
+    let mut params = Params::new();
+    for (i, s) in steps.iter().enumerate() {
+        let mut parts = vec![format!("type = {{s{i}_type:String}}")];
+        params.push((format!("s{i}_type"), s.event_type.clone()));
+        for (col, v) in [
+            ("screen_id", &s.screen_id),
+            ("name", &s.name),
+            ("target_id", &s.target_id),
+        ] {
+            if let Some(v) = v {
+                parts.push(format!("{col} = {{s{i}_{col}:String}}"));
+                params.push((format!("s{i}_{col}"), v.clone()));
+            }
+        }
+        conds.push(format!("({})", parts.join(" AND ")));
+    }
+    (conds.join(",\n                            "), params)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn funnel_conditions_are_parameterised() {
+        let steps = vec![
+            FunnelStep {
+                event_type: "screen_view".into(),
+                screen_id: Some("home'--".into()),
+                name: None,
+                target_id: None,
+            },
+            FunnelStep {
+                event_type: "custom".into(),
+                screen_id: None,
+                name: Some("add_to_cart".into()),
+                target_id: None,
+            },
+        ];
+        let (sql, params) = funnel_conditions(&steps);
+        assert!(
+            !sql.contains("home"),
+            "values must not appear in SQL: {sql}"
+        );
+        assert!(sql.contains("{s0_screen_id:String}"));
+        assert!(sql.contains("{s1_name:String}"));
+        assert!(params.contains(&("s0_screen_id".into(), "home'--".into())));
+        assert_eq!(params.len(), 4);
+    }
+}

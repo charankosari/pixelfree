@@ -1,0 +1,11 @@
+{
+  "description": "Batch must be a JSON object.",
+  "expect": {
+    "status": 400
+  },
+  "batch": [
+    1,
+    2,
+    3
+  ]
+}

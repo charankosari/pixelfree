@@ -1,0 +1,6 @@
+# BuildKit uses this file for builds of services/ingestion/Dockerfile (context = repo root).
+*
+!protocol/schema/**
+!services/ingestion/Cargo.toml
+!services/ingestion/Cargo.lock
+!services/ingestion/src/**

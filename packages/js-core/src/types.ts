@@ -1,0 +1,152 @@
+/** Types mirroring protocol/schema/batch.v1.schema.json. */
+
+export type Purpose = 'analytics' | 'diagnostics' | 'replay';
+
+export interface Consent {
+  analytics: boolean;
+  diagnostics: boolean;
+  replay: boolean;
+}
+
+export const NO_CONSENT: Readonly<Consent> = Object.freeze({
+  analytics: false,
+  diagnostics: false,
+  replay: false,
+});
+
+export type EventType =
+  | 'session_start'
+  | 'app_foreground'
+  | 'app_background'
+  | 'screen_view'
+  | 'tap'
+  | 'scroll_summary'
+  | 'custom'
+  | 'error_summary';
+
+export type PropValue = string | number | boolean | null;
+export type Props = Record<string, PropValue>;
+
+export interface AnalyticsEvent {
+  id: string;
+  type: EventType;
+  session_id: string;
+  seq: number;
+  ts: number;
+  purpose: Purpose;
+  screen_id?: string;
+  prev_screen_id?: string;
+  layout_id?: string;
+  sensitive?: boolean;
+  target_id?: string;
+  x?: number;
+  y?: number;
+  max_offset_y?: number;
+  duration_ms?: number;
+  foreground_ms?: number;
+  name?: string;
+  props?: Props;
+  error_type?: string;
+  handled?: boolean;
+}
+
+export type Platform = 'android' | 'ios' | 'web' | 'other';
+export type UiToolkit =
+  | 'react_native'
+  | 'flutter'
+  | 'android_views'
+  | 'jetpack_compose'
+  | 'uikit'
+  | 'swiftui'
+  | 'web'
+  | 'other';
+export type FormFactor = 'phone' | 'tablet' | 'desktop' | 'tv' | 'other';
+
+export interface DeviceInfo {
+  platform: Platform;
+  osVersion?: string;
+  uiToolkit: UiToolkit;
+  formFactor?: FormFactor;
+}
+
+export interface Batch {
+  protocol_version: 1;
+  project_key: string;
+  batch_id: string;
+  sent_at: number;
+  sdk: { name: string; version: string };
+  app: { version: string; build?: string };
+  device: {
+    platform: Platform;
+    os_version?: string;
+    ui_toolkit: UiToolkit;
+    form_factor?: FormFactor;
+  };
+  anon_id: string;
+  events: AnalyticsEvent[];
+}
+
+export interface TransportResult {
+  /** HTTP status; use 0 for network errors. */
+  status: number;
+  /** Parsed Retry-After, in ms. */
+  retryAfterMs?: number;
+}
+
+export type Transport = (batch: Batch) => Promise<TransportResult>;
+
+export interface KeyValueStorage {
+  getItem(key: string): Promise<string | null>;
+  setItem(key: string, value: string): Promise<void>;
+}
+
+export interface Timers {
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+}
+
+export interface AnalyticsConfig {
+  /** Public project key (`pk_…`). Not a secret. */
+  projectKey: string;
+  /** Ingestion base URL, e.g. `https://analytics.example.com`. */
+  endpoint: string;
+  appVersion: string;
+  appBuild?: string;
+  /** Flush when this many events are queued. Default 20. */
+  flushAt?: number;
+  /** Periodic flush interval. 0 disables the timer. Default 15000. */
+  flushIntervalMs?: number;
+  /** Max queued events; oldest are dropped on overflow. Default 1000. */
+  maxQueueSize?: number;
+  /** Max events per request (protocol cap 500). Default 500. */
+  maxBatchSize?: number;
+  /** Background time after which a new session starts. Default 30 min. */
+  sessionTimeoutMs?: number;
+  /** Screens where taps/scrolls are never captured. */
+  sensitiveScreens?: string[];
+  /** Log dropped events and transport errors to console. */
+  debug?: boolean;
+}
+
+export interface SdkInfo {
+  name: string;
+  version: string;
+}
+
+export interface CoreDeps {
+  transport: Transport;
+  storage: KeyValueStorage;
+  device: DeviceInfo;
+  sdk: SdkInfo;
+  now?: () => number;
+  uuid?: () => string;
+  timers?: Timers;
+  random?: () => number;
+}
+
+export interface SdkStats {
+  droppedInvalid: number;
+  droppedOverflow: number;
+  droppedRejected: number;
+  sentBatches: number;
+}

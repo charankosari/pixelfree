@@ -1,0 +1,121 @@
+{
+  "description": "Values exactly at schema limits: 20 props, 40-char prop key, 128-char strings, 64-char name, 128-char ident, x/y at 0 and 1, zero durations, uppercase UUID, empty sdk.version.",
+  "expect": {
+    "status": 202,
+    "accepted": 7,
+    "rejected": []
+  },
+  "batch": {
+    "protocol_version": 1,
+    "project_key": "pk_test_fixture",
+    "batch_id": "0b8a4a6e-0000-4000-8000-000000000001",
+    "sent_at": 1764590460000,
+    "sdk": {
+      "name": "app-analytics-flutter",
+      "version": ""
+    },
+    "app": {
+      "version": "1.2.0",
+      "build": "120"
+    },
+    "device": {
+      "platform": "other",
+      "ui_toolkit": "other",
+      "form_factor": "other"
+    },
+    "anon_id": "a3f1c2d4-0000-4000-8000-000000000001",
+    "events": [
+      {
+        "id": "0E0A0000-0000-4000-8000-000000000012",
+        "type": "custom",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 1,
+        "ts": 1764590401000,
+        "purpose": "analytics",
+        "name": "abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "props": {
+          "k0": "v",
+          "k1": "v",
+          "k2": "v",
+          "k3": "v",
+          "k4": "v",
+          "k5": "v",
+          "k6": "v",
+          "k7": "v",
+          "k8": "v",
+          "k9": "v",
+          "k10": "v",
+          "k11": "v",
+          "k12": "v",
+          "k13": "v",
+          "k14": "v",
+          "k15": "v",
+          "k16": "v",
+          "k17": "v",
+          "k18": "v",
+          "abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000013",
+        "type": "screen_view",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 2,
+        "ts": 1764590402000,
+        "purpose": "analytics",
+        "screen_id": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAz_.:/-9999999999999999999999999999999999999999999999999999999999"
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000014",
+        "type": "tap",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 3,
+        "ts": 1764590403000,
+        "purpose": "replay",
+        "target_id": "btn",
+        "x": 0,
+        "y": 1
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000015",
+        "type": "scroll_summary",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 4,
+        "ts": 1764590404000,
+        "purpose": "analytics",
+        "target_id": "list",
+        "max_offset_y": 0,
+        "duration_ms": 0
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000016",
+        "type": "app_background",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 5,
+        "ts": 1764590405000,
+        "purpose": "analytics",
+        "foreground_ms": 0
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000017",
+        "type": "error_summary",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 6,
+        "ts": 1764590406000,
+        "purpose": "diagnostics",
+        "error_type": "EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE",
+        "handled": false
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000018",
+        "type": "custom",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 7,
+        "ts": 1764590407000,
+        "purpose": "analytics",
+        "name": "empty_props",
+        "props": {}
+      }
+    ]
+  }
+}

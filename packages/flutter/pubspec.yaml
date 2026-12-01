@@ -1,0 +1,25 @@
+name: app_analytics
+description: >-
+  Privacy-first, screenshot-free mobile analytics SDK for Flutter. Consent-gated
+  sessions, screen views, taps, scroll summaries, custom events and error
+  kinds — no screen capture and no text-input capture.
+version: 0.1.0
+# Apache-2.0 — see LICENSE at the repository root.
+publish_to: none # remove once the repository URL is final
+
+environment:
+  sdk: ^3.6.0
+  flutter: ">=3.27.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.2
+  shared_preferences: ^2.3.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  # The core tests use plain package:test (they import no Flutter APIs).
+  test: ^1.25.8

@@ -1,0 +1,138 @@
+{
+  "description": "One of every v1 event type with typical optional fields.",
+  "expect": {
+    "status": 202,
+    "accepted": 10,
+    "rejected": []
+  },
+  "batch": {
+    "protocol_version": 1,
+    "project_key": "pk_test_fixture",
+    "batch_id": "0b8a4a6e-0000-4000-8000-000000000001",
+    "sent_at": 1764590460000,
+    "sdk": {
+      "name": "app-analytics-react-native",
+      "version": "0.1.0"
+    },
+    "app": {
+      "version": "1.2.0",
+      "build": "120"
+    },
+    "device": {
+      "platform": "android",
+      "os_version": "15",
+      "ui_toolkit": "react_native",
+      "form_factor": "phone"
+    },
+    "anon_id": "a3f1c2d4-0000-4000-8000-000000000001",
+    "events": [
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000001",
+        "type": "session_start",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 1,
+        "ts": 1764590401000,
+        "purpose": "analytics"
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000002",
+        "type": "app_foreground",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 2,
+        "ts": 1764590402000,
+        "purpose": "analytics"
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000003",
+        "type": "screen_view",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 3,
+        "ts": 1764590403000,
+        "purpose": "analytics",
+        "screen_id": "home"
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000004",
+        "type": "tap",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 4,
+        "ts": 1764590404000,
+        "purpose": "analytics",
+        "screen_id": "home",
+        "target_id": "product_card"
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000005",
+        "type": "screen_view",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 5,
+        "ts": 1764590405000,
+        "purpose": "analytics",
+        "screen_id": "product",
+        "prev_screen_id": "home",
+        "layout_id": "product_v1"
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000006",
+        "type": "scroll_summary",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 6,
+        "ts": 1764590406000,
+        "purpose": "analytics",
+        "screen_id": "product",
+        "target_id": "product_scroll",
+        "max_offset_y": 420.5,
+        "duration_ms": 900
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000007",
+        "type": "custom",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 7,
+        "ts": 1764590407000,
+        "purpose": "analytics",
+        "screen_id": "product",
+        "name": "add_to_cart",
+        "props": {
+          "item_count": 1,
+          "currency": "INR",
+          "gift": false,
+          "coupon": null,
+          "price": 499.99
+        }
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000008",
+        "type": "screen_view",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 8,
+        "ts": 1764590408000,
+        "purpose": "analytics",
+        "screen_id": "checkout_payment",
+        "prev_screen_id": "product",
+        "sensitive": true
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000009",
+        "type": "error_summary",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 9,
+        "ts": 1764590409000,
+        "purpose": "diagnostics",
+        "screen_id": "checkout_payment",
+        "error_type": "TypeError",
+        "handled": true
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000010",
+        "type": "app_background",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 10,
+        "ts": 1764590410000,
+        "purpose": "analytics",
+        "screen_id": "checkout_payment",
+        "foreground_ms": 12345
+      }
+    ]
+  }
+}

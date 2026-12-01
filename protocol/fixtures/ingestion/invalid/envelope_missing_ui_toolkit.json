@@ -1,0 +1,36 @@
+{
+  "description": "device.ui_toolkit is required.",
+  "expect": {
+    "status": 400
+  },
+  "batch": {
+    "protocol_version": 1,
+    "project_key": "pk_test_fixture",
+    "batch_id": "0b8a4a6e-0000-4000-8000-000000000001",
+    "sent_at": 1764590460000,
+    "sdk": {
+      "name": "app-analytics-react-native",
+      "version": "0.1.0"
+    },
+    "app": {
+      "version": "1.2.0",
+      "build": "120"
+    },
+    "device": {
+      "platform": "android",
+      "os_version": "15",
+      "form_factor": "phone"
+    },
+    "anon_id": "a3f1c2d4-0000-4000-8000-000000000001",
+    "events": [
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000028",
+        "type": "session_start",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 1,
+        "ts": 1764590401000,
+        "purpose": "analytics"
+      }
+    ]
+  }
+}

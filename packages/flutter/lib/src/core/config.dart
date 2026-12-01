@@ -1,0 +1,79 @@
+/// Static SDK configuration.
+class AnalyticsConfig {
+  const AnalyticsConfig({
+    required this.projectKey,
+    required this.endpoint,
+    required this.appVersion,
+    this.appBuild,
+    this.flushAt = 20,
+    this.flushIntervalMs = 15000,
+    this.maxQueueSize = 1000,
+    this.maxBatchSize = 500,
+    this.sessionTimeoutMs = 1800000,
+    this.sensitiveScreens = const <String>{},
+    this.debug = false,
+  });
+
+  /// Public project key, e.g. `pk_live_abc123`. Sent as `X-Project-Key`.
+  final String projectKey;
+
+  /// Base URL of the ingestion service, e.g. `https://ingest.example.com`.
+  /// Batches are POSTed to `{endpoint}/v1/events/batch`.
+  final String endpoint;
+
+  /// Host app version (`app.version`, ≤ 32 chars).
+  final String appVersion;
+
+  /// Host app build number (`app.build`, ≤ 32 chars). Optional.
+  final String? appBuild;
+
+  /// Flush as soon as the queue holds at least this many events.
+  final int flushAt;
+
+  /// Periodic flush interval. `0` disables the timer (tests).
+  /// The same timer also drives backed-off retries.
+  final int flushIntervalMs;
+
+  /// Maximum queued events; on overflow the oldest are dropped.
+  final int maxQueueSize;
+
+  /// Maximum events per batch (protocol hard limit: 500).
+  final int maxBatchSize;
+
+  /// Background time after which foregrounding starts a new session.
+  final int sessionTimeoutMs;
+
+  /// Screen ids on which taps/scrolls are dropped and `screen_view` is
+  /// marked `sensitive: true`.
+  final Set<String> sensitiveScreens;
+
+  /// Log SDK-internal problems (never event payloads) via the logger.
+  final bool debug;
+
+  AnalyticsConfig copyWith({
+    String? projectKey,
+    String? endpoint,
+    String? appVersion,
+    String? appBuild,
+    int? flushAt,
+    int? flushIntervalMs,
+    int? maxQueueSize,
+    int? maxBatchSize,
+    int? sessionTimeoutMs,
+    Set<String>? sensitiveScreens,
+    bool? debug,
+  }) =>
+      AnalyticsConfig(
+        projectKey: projectKey ?? this.projectKey,
+        endpoint: endpoint ?? this.endpoint,
+        appVersion: appVersion ?? this.appVersion,
+        appBuild: appBuild ?? this.appBuild,
+        flushAt: flushAt ?? this.flushAt,
+        flushIntervalMs: flushIntervalMs ?? this.flushIntervalMs,
+        maxQueueSize: maxQueueSize ?? this.maxQueueSize,
+        maxBatchSize: maxBatchSize ?? this.maxBatchSize,
+        sessionTimeoutMs: sessionTimeoutMs ?? this.sessionTimeoutMs,
+        sensitiveScreens: sensitiveScreens ?? this.sensitiveScreens,
+        debug: debug ?? this.debug,
+      );
+}

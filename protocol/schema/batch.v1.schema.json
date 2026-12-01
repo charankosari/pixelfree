@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://app-analytics.dev/schema/batch.v1.schema.json",
+  "title": "app-analytics event batch v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["protocol_version", "project_key", "batch_id", "sent_at", "sdk", "app", "device", "anon_id", "events"],
+  "properties": {
+    "protocol_version": { "const": 1 },
+    "project_key": { "type": "string", "pattern": "^pk_[A-Za-z0-9_]{4,64}$" },
+    "batch_id": { "$ref": "#/$defs/uuid" },
+    "sent_at": { "$ref": "#/$defs/epoch_ms" },
+    "sdk": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z0-9_.-]{1,64}$" },
+        "version": { "type": "string", "maxLength": 32 }
+      }
+    },
+    "app": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version"],
+      "properties": {
+        "version": { "type": "string", "maxLength": 32 },
+        "build": { "type": "string", "maxLength": 32 }
+      }
+    },
+    "device": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["platform", "ui_toolkit"],
+      "properties": {
+        "platform": { "enum": ["android", "ios", "web", "other"] },
+        "os_version": { "type": "string", "maxLength": 16 },
+        "ui_toolkit": { "enum": ["react_native", "flutter", "android_views", "jetpack_compose", "uikit", "swiftui", "web", "other"] },
+        "form_factor": { "enum": ["phone", "tablet", "desktop", "tv", "other"] }
+      }
+    },
+    "anon_id": { "$ref": "#/$defs/uuid" },
+    "events": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "items": { "$ref": "#/$defs/event" }
+    }
+  },
+  "$defs": {
+    "uuid": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" },
+    "epoch_ms": { "type": "integer", "minimum": 1500000000000, "maximum": 4102444800000 },
+    "ident": { "type": "string", "pattern": "^[A-Za-z0-9_.:/-]{1,128}$" },
+    "unit": { "type": "number", "minimum": 0, "maximum": 1 },
+    "props": {
+      "type": "object",
+      "maxProperties": 20,
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,39}$" },
+      "additionalProperties": {
+        "oneOf": [
+          { "type": "string", "maxLength": 128 },
+          { "type": "number" },
+          { "type": "boolean" },
+          { "type": "null" }
+        ]
+      }
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "session_id", "seq", "ts", "purpose"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "type": { "enum": ["session_start", "app_foreground", "app_background", "screen_view", "tap", "scroll_summary", "custom", "error_summary"] },
+        "session_id": { "$ref": "#/$defs/uuid" },
+        "seq": { "type": "integer", "minimum": 1 },
+        "ts": { "$ref": "#/$defs/epoch_ms" },
+        "purpose": { "enum": ["analytics", "diagnostics", "replay"] },
+        "screen_id": { "$ref": "#/$defs/ident" },
+        "prev_screen_id": { "$ref": "#/$defs/ident" },
+        "layout_id": { "$ref": "#/$defs/ident" },
+        "sensitive": { "type": "boolean" },
+        "target_id": { "$ref": "#/$defs/ident" },
+        "x": { "$ref": "#/$defs/unit" },
+        "y": { "$ref": "#/$defs/unit" },
+        "max_offset_y": { "type": "number", "minimum": 0 },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "foreground_ms": { "type": "integer", "minimum": 0 },
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+        "props": { "$ref": "#/$defs/props" },
+        "error_type": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "handled": { "type": "boolean" }
+      },
+      "allOf": [
+        { "if": { "properties": { "type": { "const": "screen_view" } } }, "then": { "required": ["screen_id"] } },
+        { "if": { "properties": { "type": { "const": "tap" } } }, "then": { "required": ["target_id"] } },
+        { "if": { "properties": { "type": { "const": "scroll_summary" } } }, "then": { "required": ["target_id"] } },
+        { "if": { "properties": { "type": { "const": "custom" } } }, "then": { "required": ["name"] } },
+        { "if": { "properties": { "type": { "const": "error_summary" } } }, "then": { "required": ["error_type", "handled"], "properties": { "purpose": { "const": "diagnostics" } } } },
+        { "if": { "properties": { "type": { "const": "app_background" } } }, "then": { "required": ["foreground_ms"] } },
+        { "if": { "required": ["x"] }, "then": { "required": ["y"] } },
+        { "if": { "required": ["y"] }, "then": { "required": ["x"] } }
+      ]
+    }
+  }
+}

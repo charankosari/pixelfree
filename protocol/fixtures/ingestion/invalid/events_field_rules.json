@@ -1,0 +1,172 @@
+{
+  "description": "Common-field violations; valid events are at indices 0 and 12.",
+  "expect": {
+    "status": 202,
+    "accepted": 2,
+    "rejected": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      13,
+      14
+    ]
+  },
+  "batch": {
+    "protocol_version": 1,
+    "project_key": "pk_test_fixture",
+    "batch_id": "0b8a4a6e-0000-4000-8000-000000000001",
+    "sent_at": 1764590460000,
+    "sdk": {
+      "name": "app-analytics-react-native",
+      "version": "0.1.0"
+    },
+    "app": {
+      "version": "1.2.0",
+      "build": "120"
+    },
+    "device": {
+      "platform": "android",
+      "os_version": "15",
+      "ui_toolkit": "react_native",
+      "form_factor": "phone"
+    },
+    "anon_id": "a3f1c2d4-0000-4000-8000-000000000001",
+    "events": [
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000048",
+        "type": "session_start",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 1,
+        "ts": 1764590401000,
+        "purpose": "analytics"
+      },
+      {
+        "id": "abc",
+        "type": "session_start",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 2,
+        "ts": 1764590402000,
+        "purpose": "analytics"
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000050",
+        "type": "session_start",
+        "session_id": "5e1f0c2a7d3b4c8e9a6f1b2c3d4e5f60",
+        "seq": 3,
+        "ts": 1764590403000,
+        "purpose": "analytics"
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000051",
+        "type": "session_start",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 0,
+        "ts": 1764590404000,
+        "purpose": "analytics"
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000052",
+        "type": "session_start",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 1.5,
+        "ts": 1764590405000,
+        "purpose": "analytics"
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000053",
+        "type": "session_start",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 6,
+        "ts": 1499999999999,
+        "purpose": "analytics"
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000054",
+        "type": "session_start",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 7,
+        "ts": "1764590400000",
+        "purpose": "analytics"
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000055",
+        "type": "session_start",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 8,
+        "ts": 1764590408000,
+        "purpose": "marketing"
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000056",
+        "type": "session_start",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 9,
+        "ts": 1764590409000,
+        "purpose": "analytics",
+        "foo": "bar"
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000057",
+        "type": "tap",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 10,
+        "ts": 1764590410000,
+        "purpose": "analytics",
+        "target_id": "b",
+        "x": 0.5
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000058",
+        "type": "tap",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 11,
+        "ts": 1764590411000,
+        "purpose": "analytics",
+        "target_id": "b",
+        "y": 0.5
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000059",
+        "type": "tap",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 12,
+        "ts": 1764590412000,
+        "purpose": "analytics",
+        "target_id": "b",
+        "x": 1.01,
+        "y": 0.5
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000060",
+        "type": "tap",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 13,
+        "ts": 1764590413000,
+        "purpose": "analytics",
+        "target_id": "b"
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000061",
+        "type": "session_start",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 14,
+        "ts": 1764590414000
+      },
+      {
+        "id": "0e0a0000-0000-4000-8000-000000000062",
+        "type": "session_start",
+        "seq": 15,
+        "ts": 1764590415000,
+        "purpose": "analytics"
+      }
+    ]
+  }
+}

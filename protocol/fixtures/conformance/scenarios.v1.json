@@ -1,0 +1,328 @@
+[
+  {
+    "name": "no_events_before_consent",
+    "config": {},
+    "steps": [
+      { "op": "screen", "screen_id": "home" },
+      { "op": "tap", "target_id": "buy", "x": 0.5, "y": 0.5 },
+      { "op": "track", "name": "add_to_cart" },
+      { "op": "error", "error_type": "TypeError", "handled": true },
+      { "op": "background" },
+      { "op": "foreground" },
+      { "op": "flush" }
+    ],
+    "expect": { "events": [] }
+  },
+  {
+    "name": "consent_grant_starts_session_with_current_screen",
+    "config": {},
+    "steps": [
+      { "op": "screen", "screen_id": "home" },
+      { "op": "set_consent", "analytics": true, "diagnostics": false, "replay": false }
+    ],
+    "expect": {
+      "events": [
+        { "type": "session_start", "seq": 1, "purpose": "analytics", "ts": 1764590400000, "$session": "s1" },
+        { "type": "screen_view", "seq": 2, "screen_id": "home", "sensitive": "$absent", "prev_screen_id": "$absent", "$session": "s1" }
+      ]
+    }
+  },
+  {
+    "name": "basic_shop_flow",
+    "config": {},
+    "steps": [
+      { "op": "set_consent", "analytics": true, "diagnostics": false, "replay": false },
+      { "op": "screen", "screen_id": "home" },
+      { "op": "tap", "target_id": "product_card", "x": 0.4, "y": 0.3 },
+      { "op": "screen", "screen_id": "product", "layout_id": "product_v1" },
+      { "op": "scroll", "target_id": "product_scroll", "max_offset_y": 420, "duration_ms": 900 },
+      { "op": "track", "name": "add_to_cart", "props": { "item_count": 1, "currency": "INR", "gift": false } }
+    ],
+    "expect": {
+      "envelope": {
+        "protocol_version": 1,
+        "project_key": "pk_test_conformance",
+        "app": { "version": "1.0.0" }
+      },
+      "events": [
+        { "type": "session_start", "seq": 1, "$session": "s1" },
+        { "type": "screen_view", "seq": 2, "screen_id": "home", "prev_screen_id": "$absent", "$session": "s1" },
+        { "type": "tap", "seq": 3, "screen_id": "home", "target_id": "product_card", "purpose": "analytics", "x": "$absent", "y": "$absent", "$session": "s1" },
+        { "type": "screen_view", "seq": 4, "screen_id": "product", "prev_screen_id": "home", "layout_id": "product_v1", "$session": "s1" },
+        { "type": "scroll_summary", "seq": 5, "screen_id": "product", "target_id": "product_scroll", "max_offset_y": 420, "duration_ms": 900 },
+        { "type": "custom", "seq": 6, "screen_id": "product", "name": "add_to_cart", "props": { "item_count": 1, "currency": "INR", "gift": false } }
+      ]
+    }
+  },
+  {
+    "name": "tap_coordinates_only_with_replay_consent",
+    "config": {},
+    "steps": [
+      { "op": "set_consent", "analytics": true, "diagnostics": false, "replay": false },
+      { "op": "screen", "screen_id": "home" },
+      { "op": "tap", "target_id": "a", "x": 0.5, "y": 0.5 },
+      { "op": "set_consent", "analytics": true, "diagnostics": false, "replay": true },
+      { "op": "tap", "target_id": "b", "x": 0.2, "y": 0.3 }
+    ],
+    "expect": {
+      "events": [
+        { "type": "session_start", "$session": "s1" },
+        { "type": "screen_view", "screen_id": "home", "$session": "s1" },
+        { "type": "tap", "target_id": "a", "x": "$absent", "y": "$absent", "$session": "s1" },
+        { "type": "tap", "target_id": "b", "x": 0.2, "y": 0.3, "seq": 4, "$session": "s1" }
+      ]
+    }
+  },
+  {
+    "name": "replay_without_analytics_has_no_effect",
+    "config": {},
+    "steps": [
+      { "op": "set_consent", "analytics": false, "diagnostics": false, "replay": true },
+      { "op": "screen", "screen_id": "home" },
+      { "op": "tap", "target_id": "a", "x": 0.5, "y": 0.5 }
+    ],
+    "expect": { "events": [] }
+  },
+  {
+    "name": "replay_revoke_strips_queued_coordinates",
+    "config": {},
+    "steps": [
+      { "op": "set_consent", "analytics": true, "diagnostics": false, "replay": true },
+      { "op": "screen", "screen_id": "home" },
+      { "op": "tap", "target_id": "a", "x": 0.5, "y": 0.5 },
+      { "op": "set_consent", "analytics": true, "diagnostics": false, "replay": false }
+    ],
+    "expect": {
+      "events": [
+        { "type": "session_start" },
+        { "type": "screen_view", "screen_id": "home" },
+        { "type": "tap", "target_id": "a", "x": "$absent", "y": "$absent" }
+      ]
+    }
+  },
+  {
+    "name": "analytics_revoke_purges_queue_and_regrant_starts_new_session",
+    "config": {},
+    "steps": [
+      { "op": "set_consent", "analytics": true, "diagnostics": false, "replay": false },
+      { "op": "screen", "screen_id": "home" },
+      { "op": "tap", "target_id": "a" },
+      { "op": "set_consent", "analytics": false, "diagnostics": false, "replay": false },
+      { "op": "flush" },
+      { "op": "tap", "target_id": "while_revoked" },
+      { "op": "set_consent", "analytics": true, "diagnostics": false, "replay": false }
+    ],
+    "expect": {
+      "events": [
+        { "type": "session_start", "seq": 1, "$session": "s2" },
+        { "type": "screen_view", "seq": 2, "screen_id": "home", "$session": "s2" }
+      ]
+    }
+  },
+  {
+    "name": "sensitive_screen_drops_interactions_keeps_custom",
+    "config": { "sensitiveScreens": ["payment"] },
+    "steps": [
+      { "op": "set_consent", "analytics": true, "diagnostics": false, "replay": true },
+      { "op": "screen", "screen_id": "payment" },
+      { "op": "tap", "target_id": "pay_button", "x": 0.5, "y": 0.9 },
+      { "op": "scroll", "target_id": "card_list", "max_offset_y": 100, "duration_ms": 300 },
+      { "op": "track", "name": "purchase_completed" },
+      { "op": "screen", "screen_id": "home" },
+      { "op": "tap", "target_id": "banner", "x": 0.1, "y": 0.1 }
+    ],
+    "expect": {
+      "events": [
+        { "type": "session_start", "seq": 1 },
+        { "type": "screen_view", "seq": 2, "screen_id": "payment", "sensitive": true },
+        { "type": "custom", "seq": 3, "name": "purchase_completed", "screen_id": "payment" },
+        { "type": "screen_view", "seq": 4, "screen_id": "home", "prev_screen_id": "payment", "sensitive": "$absent" },
+        { "type": "tap", "seq": 5, "target_id": "banner", "x": 0.1, "y": 0.1 }
+      ]
+    }
+  },
+  {
+    "name": "invalid_events_are_dropped_entirely",
+    "config": {},
+    "steps": [
+      { "op": "set_consent", "analytics": true, "diagnostics": false, "replay": false },
+      { "op": "track", "name": "Bad Name" },
+      { "op": "track", "name": "nested_prop", "props": { "a": { "b": 1 } } },
+      { "op": "track", "name": "long_prop", "props": { "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" } },
+      { "op": "track", "name": "too_many_props", "props": { "p1": 1, "p2": 1, "p3": 1, "p4": 1, "p5": 1, "p6": 1, "p7": 1, "p8": 1, "p9": 1, "p10": 1, "p11": 1, "p12": 1, "p13": 1, "p14": 1, "p15": 1, "p16": 1, "p17": 1, "p18": 1, "p19": 1, "p20": 1, "p21": 1 } },
+      { "op": "track", "name": "bad_key", "props": { "Bad-Key": 1 } },
+      { "op": "tap", "target_id": "has space" },
+      { "op": "tap", "target_id": "out_of_range", "x": 1.5, "y": 0.5 },
+      { "op": "track", "name": "good_event", "props": { "plan": "pro" } }
+    ],
+    "expect": {
+      "events": [
+        { "type": "session_start", "seq": 1 },
+        { "type": "custom", "seq": 2, "name": "good_event", "props": { "plan": "pro" } }
+      ]
+    }
+  },
+  {
+    "name": "diagnostics_only_consent",
+    "config": {},
+    "steps": [
+      { "op": "set_consent", "analytics": false, "diagnostics": true, "replay": false },
+      { "op": "error", "error_type": "TypeError", "handled": false },
+      { "op": "screen", "screen_id": "home" },
+      { "op": "track", "name": "ignored" }
+    ],
+    "expect": {
+      "events": [
+        { "type": "error_summary", "seq": 1, "purpose": "diagnostics", "error_type": "TypeError", "handled": false }
+      ]
+    }
+  },
+  {
+    "name": "background_under_timeout_keeps_session",
+    "config": {},
+    "steps": [
+      { "op": "set_consent", "analytics": true, "diagnostics": false, "replay": false },
+      { "op": "screen", "screen_id": "home" },
+      { "op": "advance_time", "ms": 5000 },
+      { "op": "background" },
+      { "op": "advance_time", "ms": 60000 },
+      { "op": "foreground" }
+    ],
+    "expect": {
+      "events": [
+        { "type": "session_start", "seq": 1, "$session": "s1" },
+        { "type": "screen_view", "seq": 2, "$session": "s1" },
+        { "type": "app_background", "seq": 3, "foreground_ms": 5000, "ts": 1764590405000, "$session": "s1" },
+        { "type": "app_foreground", "seq": 4, "ts": 1764590465000, "$session": "s1" }
+      ]
+    }
+  },
+  {
+    "name": "background_over_timeout_starts_new_session",
+    "config": {},
+    "steps": [
+      { "op": "set_consent", "analytics": true, "diagnostics": false, "replay": false },
+      { "op": "screen", "screen_id": "home" },
+      { "op": "background" },
+      { "op": "advance_time", "ms": 1800001 },
+      { "op": "foreground" },
+      { "op": "tap", "target_id": "x" }
+    ],
+    "expect": {
+      "events": [
+        { "type": "session_start", "seq": 1, "$session": "s1" },
+        { "type": "screen_view", "seq": 2, "$session": "s1" },
+        { "type": "app_background", "seq": 3, "foreground_ms": 0, "$session": "s1" },
+        { "type": "session_start", "seq": 1, "$session": "s2" },
+        { "type": "app_foreground", "seq": 2, "$session": "s2" },
+        { "type": "screen_view", "seq": 3, "screen_id": "home", "$session": "s2" },
+        { "type": "tap", "seq": 4, "target_id": "x", "screen_id": "home", "$session": "s2" }
+      ]
+    }
+  },
+  {
+    "name": "flush_at_batches",
+    "config": { "flushAt": 3 },
+    "steps": [
+      { "op": "set_consent", "analytics": true, "diagnostics": false, "replay": false },
+      { "op": "screen", "screen_id": "a" },
+      { "op": "screen", "screen_id": "b" },
+      { "op": "screen", "screen_id": "c" },
+      { "op": "tap", "target_id": "t" },
+      { "op": "track", "name": "e" },
+      { "op": "screen", "screen_id": "d" }
+    ],
+    "expect": {
+      "batch_sizes": [3, 3, 1],
+      "events": [
+        { "type": "session_start" },
+        { "type": "screen_view", "screen_id": "a" },
+        { "type": "screen_view", "screen_id": "b" },
+        { "type": "screen_view", "screen_id": "c" },
+        { "type": "tap" },
+        { "type": "custom" },
+        { "type": "screen_view", "screen_id": "d" }
+      ]
+    }
+  },
+  {
+    "name": "background_triggers_flush",
+    "config": {},
+    "steps": [
+      { "op": "set_consent", "analytics": true, "diagnostics": false, "replay": false },
+      { "op": "screen", "screen_id": "home" },
+      { "op": "background" },
+      { "op": "foreground" },
+      { "op": "tap", "target_id": "t" }
+    ],
+    "expect": {
+      "batch_sizes": [3, 2],
+      "events": [
+        { "type": "session_start" },
+        { "type": "screen_view" },
+        { "type": "app_background" },
+        { "type": "app_foreground" },
+        { "type": "tap" }
+      ]
+    }
+  },
+  {
+    "name": "network_failure_retries_without_duplicates",
+    "config": {},
+    "steps": [
+      { "op": "set_consent", "analytics": true, "diagnostics": false, "replay": false },
+      { "op": "screen", "screen_id": "home" },
+      { "op": "network", "mode": "fail" },
+      { "op": "flush" },
+      { "op": "tap", "target_id": "t" },
+      { "op": "flush" },
+      { "op": "network", "mode": "ok" },
+      { "op": "flush" }
+    ],
+    "expect": {
+      "events": [
+        { "type": "session_start", "seq": 1 },
+        { "type": "screen_view", "seq": 2 },
+        { "type": "tap", "seq": 3 }
+      ]
+    }
+  },
+  {
+    "name": "queue_overflow_drops_oldest",
+    "config": { "maxQueueSize": 3 },
+    "steps": [
+      { "op": "set_consent", "analytics": true, "diagnostics": false, "replay": false },
+      { "op": "screen", "screen_id": "a" },
+      { "op": "screen", "screen_id": "b" },
+      { "op": "screen", "screen_id": "c" },
+      { "op": "screen", "screen_id": "d" }
+    ],
+    "expect": {
+      "events": [
+        { "type": "screen_view", "screen_id": "b", "seq": 3 },
+        { "type": "screen_view", "screen_id": "c", "seq": 4 },
+        { "type": "screen_view", "screen_id": "d", "seq": 5 }
+      ]
+    }
+  },
+  {
+    "name": "reset_rotates_identity_and_never_mixes_batches",
+    "config": {},
+    "steps": [
+      { "op": "set_consent", "analytics": true, "diagnostics": false, "replay": false },
+      { "op": "screen", "screen_id": "home" },
+      { "op": "reset" },
+      { "op": "tap", "target_id": "t" }
+    ],
+    "expect": {
+      "batch_sizes": [2, 3],
+      "events": [
+        { "type": "session_start", "seq": 1, "$session": "s1", "$anon": "a1" },
+        { "type": "screen_view", "seq": 2, "$session": "s1", "$anon": "a1" },
+        { "type": "session_start", "seq": 1, "$session": "s2", "$anon": "a2" },
+        { "type": "screen_view", "seq": 2, "screen_id": "home", "$session": "s2", "$anon": "a2" },
+        { "type": "tap", "seq": 3, "$session": "s2", "$anon": "a2" }
+      ]
+    }
+  }
+]

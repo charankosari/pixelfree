@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest';
+import { AnalyticsCore, parseRetryAfter, type Batch, type KeyValueStorage, type TransportResult } from '../src';
+
+function setup(opts: { responses?: TransportResult[]; storage?: KeyValueStorage; flushAt?: number } = {}) {
+  let clock = 1764590400000;
+  const sent: Batch[] = [];
+  const responses = [...(opts.responses ?? [])];
+  const timers: { fn: () => void; ms: number }[] = [];
+  const store = new Map<string, string>();
+  const storage: KeyValueStorage = opts.storage ?? {
+    getItem: async (k) => store.get(k) ?? null,
+    setItem: async (k, v) => void store.set(k, v),
+  };
+  const core = new AnalyticsCore(
+    { projectKey: 'pk_test_unit', endpoint: 'http://x', appVersion: '1.0.0', flushAt: opts.flushAt ?? 1000, flushIntervalMs: 0 },
+    {
+      transport: async (b) => {
+        sent.push(JSON.parse(JSON.stringify(b)));
+        return responses.shift() ?? { status: 202 };
+      },
+      storage,
+      device: { platform: 'ios', uiToolkit: 'react_native' },
+      sdk: { name: 'test', version: '0' },
+      now: () => clock,
+      random: () => 1,
+      timers: { setTimeout: (fn, ms) => timers.push({ fn, ms }), clearTimeout: () => undefined },
+    },
+  );
+  return { core, sent, timers, store, advance: (ms: number) => (clock += ms) };
+}
+
+const grant = { analytics: true, diagnostics: true, replay: false };
+
+describe('delivery', () => {
+  it('401 drops the batch and pauses sending', async () => {
+    const { core, sent } = setup({ responses: [{ status: 401 }] });
+    await core.init();
+    core.setConsent(grant);
+    await core.flush();
+    core.track('after_pause');
+    await core.flush();
+    expect(sent).toHaveLength(1);
+    expect(core.queueSize()).toBe(1);
+  });
+
+  it('413 splits the batch in half and retries', async () => {
+    const { core, sent } = setup({ responses: [{ status: 413 }] });
+    await core.init();
+    core.setConsent(grant);
+    for (let i = 0; i < 6; i++) core.track('e');
+    await core.flush();
+    expect(sent.map((b) => b.events.length)).toEqual([7, 3, 4]) // halved once, limit resets after success;
+    expect(core.queueSize()).toBe(0);
+  });
+
+  it('429 honours Retry-After even on explicit flush', async () => {
+    const { core, sent, advance } = setup({ responses: [{ status: 429, retryAfterMs: 10000 }] });
+    await core.init();
+    core.setConsent(grant);
+    await core.flush();
+    await core.flush();
+    expect(sent).toHaveLength(1);
+    advance(10000);
+    await core.flush();
+    expect(sent).toHaveLength(2);
+    expect(core.queueSize()).toBe(0);
+  });
+
+  it('5xx keeps the same batch_id and schedules exponential backoff', async () => {
+    const { core, sent, timers } = setup({ responses: [{ status: 500 }, { status: 503 }] });
+    await core.init();
+    core.setConsent(grant);
+    await core.flush();
+    await core.flush();
+    await core.flush();
+    expect(sent).toHaveLength(3);
+    expect(new Set(sent.map((b) => b.batch_id)).size).toBe(1);
+    expect(timers.map((t) => t.ms)).toEqual([1000, 2000]);
+  });
+
+  it('automatic flush is suppressed during backoff', async () => {
+    const { core, sent } = setup({ responses: [{ status: 500 }], flushAt: 1 });
+    await core.init();
+    core.setConsent(grant);
+    await core.idle();
+    core.track('x');
+    await core.idle();
+    expect(sent).toHaveLength(1);
+  });
+
+  it('persists consent and anon id across restarts', async () => {
+    const a = setup();
+    await a.core.init();
+    a.core.setConsent(grant);
+    await new Promise((r) => setTimeout(r, 0));
+    const anon = a.core.getAnonId();
+    expect(anon).toBeTruthy();
+
+    const storage: KeyValueStorage = { getItem: async (k) => a.store.get(k) ?? null, setItem: async () => undefined };
+    const b = setup({ storage });
+    await b.core.init();
+    expect(b.core.getConsent()).toEqual(grant);
+    expect(b.core.getAnonId()).toBe(anon);
+    await b.core.flush();
+    expect(b.sent[0]!.events[0]!.type).toBe('session_start');
+  });
+
+  it('consent set before init() wins over stored consent', async () => {
+    const storage: KeyValueStorage = {
+      getItem: async (k) => (k === 'app_analytics.consent' ? JSON.stringify(grant) : null),
+      setItem: async () => undefined,
+    };
+    const { core } = setup({ storage });
+    core.setConsent({ analytics: false, diagnostics: false, replay: false });
+    await core.init();
+    expect(core.getConsent().analytics).toBe(false);
+  });
+
+  it('never throws into host code', async () => {
+    const { core } = setup();
+    await core.init();
+    core.setConsent(grant);
+    expect(() => core.track(undefined as never, { a: Symbol('x') } as never)).not.toThrow();
+    expect(() => core.screen(null as never)).not.toThrow();
+    expect(core.stats.droppedInvalid).toBe(2);
+  });
+});
+
+describe('parseRetryAfter', () => {
+  it('parses seconds and ignores junk', () => {
+    expect(parseRetryAfter('30')).toBe(30000);
+    expect(parseRetryAfter(null)).toBeUndefined();
+    expect(parseRetryAfter('soon')).toBeUndefined();
+  });
+});

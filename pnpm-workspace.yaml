@@ -1,0 +1,4 @@
+packages:
+  - "packages/js-core"
+  - "packages/react-native"
+  - "dashboard"

@@ -1,0 +1,579 @@
+import { uuidv4 } from './ids';
+import { isIdent, validateEvent, validateProps } from './validate';
+import {
+  NO_CONSENT,
+  type AnalyticsConfig,
+  type AnalyticsEvent,
+  type Batch,
+  type Consent,
+  type CoreDeps,
+  type Props,
+  type Purpose,
+  type SdkStats,
+  type Timers,
+  type TransportResult,
+} from './types';
+
+const KEY_CONSENT = 'app_analytics.consent';
+const KEY_ANON = 'app_analytics.anon_id';
+const PROTOCOL_MAX_BATCH = 500;
+const MAX_BACKOFF_MS = 5 * 60 * 1000;
+const DEFAULT_RETRY_AFTER_MS = 60 * 1000;
+
+interface QueueEntry {
+  event: AnalyticsEvent;
+  /** Identity the event was captured under; batches never mix identities. */
+  anonId: string;
+}
+
+interface PendingBatch {
+  batchId: string;
+  anonId: string;
+  ids: Set<string>;
+}
+
+type EventInput = Omit<AnalyticsEvent, 'id' | 'session_id' | 'seq' | 'ts' | 'purpose'>;
+
+const defaultTimers: Timers = {
+  setTimeout(fn, ms) {
+    const h = setTimeout(fn, ms) as unknown as { unref?: () => void };
+    h?.unref?.();
+    return h;
+  },
+  clearTimeout(h) {
+    clearTimeout(h as ReturnType<typeof setTimeout>);
+  },
+};
+
+/**
+ * Platform-independent SDK engine: consent, sessions, validation, queue and
+ * delivery. Framework bindings (React Native, web, …) only translate platform
+ * signals into calls on this class. Behaviour is specified by
+ * protocol/README.md and verified by protocol/fixtures/conformance.
+ */
+export class AnalyticsCore {
+  readonly stats: SdkStats = { droppedInvalid: 0, droppedOverflow: 0, droppedRejected: 0, sentBatches: 0 };
+
+  private readonly cfg: {
+    projectKey: string;
+    endpoint: string;
+    appVersion: string;
+    appBuild?: string;
+    flushAt: number;
+    flushIntervalMs: number;
+    maxQueueSize: number;
+    maxBatchSize: number;
+    sessionTimeoutMs: number;
+    debug: boolean;
+  };
+  private readonly sensitive: Set<string>;
+  private readonly now: () => number;
+  private readonly uuid: () => string;
+  private readonly timers: Timers;
+  private readonly random: () => number;
+
+  private initialized = false;
+  private pendingConsent: Consent | null = null;
+  private consent: Consent = { ...NO_CONSENT };
+  private anonId: string | null = null;
+  private session: { id: string; seq: number } | null = null;
+  private currentScreen: string | null = null;
+  private currentLayout: string | undefined;
+  private lastEmittedScreen: string | null = null;
+  private fgAnchor: number;
+  private backgroundAt: number | null = null;
+
+  private queue: QueueEntry[] = [];
+  private pending: PendingBatch | null = null;
+  private inflight: Promise<void> | null = null;
+  private paused = false;
+  private disposed = false;
+  private batchLimit: number;
+  private backoffAttempt = 0;
+  private backoffUntil = 0;
+  private notBefore = 0;
+  private retryTimer: unknown = null;
+  private intervalTimer: unknown = null;
+
+  constructor(config: AnalyticsConfig, private readonly deps: CoreDeps) {
+    this.cfg = {
+      projectKey: config.projectKey,
+      endpoint: config.endpoint,
+      appVersion: config.appVersion,
+      appBuild: config.appBuild,
+      flushAt: Math.max(1, config.flushAt ?? 20),
+      flushIntervalMs: Math.max(0, config.flushIntervalMs ?? 15000),
+      maxQueueSize: Math.max(1, config.maxQueueSize ?? 1000),
+      maxBatchSize: Math.min(PROTOCOL_MAX_BATCH, Math.max(1, config.maxBatchSize ?? PROTOCOL_MAX_BATCH)),
+      sessionTimeoutMs: config.sessionTimeoutMs ?? 30 * 60 * 1000,
+      debug: !!config.debug,
+    };
+    this.sensitive = new Set(config.sensitiveScreens ?? []);
+    this.now = deps.now ?? (() => Date.now());
+    this.uuid = deps.uuid ?? uuidv4;
+    this.timers = deps.timers ?? defaultTimers;
+    this.random = deps.random ?? Math.random;
+    this.batchLimit = this.cfg.maxBatchSize;
+    this.fgAnchor = this.now();
+  }
+
+  // ───────────────────────── lifecycle ─────────────────────────
+
+  /** Loads persisted consent and identity. Calls made before this resolves are buffered (consent) or dropped (events). */
+  async init(): Promise<void> {
+    if (this.initialized) return;
+    let stored: Consent | null = null;
+    try {
+      const [rawConsent, rawAnon] = await Promise.all([
+        this.deps.storage.getItem(KEY_CONSENT),
+        this.deps.storage.getItem(KEY_ANON),
+      ]);
+      if (rawAnon) this.anonId = rawAnon;
+      if (rawConsent) {
+        const c = JSON.parse(rawConsent) as Partial<Consent>;
+        stored = { analytics: !!c.analytics, diagnostics: !!c.diagnostics, replay: !!c.replay };
+      }
+    } catch (err) {
+      this.log('storage read failed', err);
+    }
+    this.initialized = true;
+    const next = this.pendingConsent ?? stored;
+    this.pendingConsent = null;
+    if (next) this.applyConsent(next, next !== stored);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.clearTimer('retryTimer');
+    this.clearTimer('intervalTimer');
+  }
+
+  // ───────────────────────── public API ─────────────────────────
+
+  setConsent(consent: Consent): void {
+    this.safe(() => {
+      const c = { analytics: !!consent.analytics, diagnostics: !!consent.diagnostics, replay: !!consent.replay };
+      if (!this.initialized) {
+        this.pendingConsent = c;
+        return;
+      }
+      this.applyConsent(c, true);
+    });
+  }
+
+  getConsent(): Consent {
+    return { ...this.consent };
+  }
+
+  getAnonId(): string | null {
+    return this.anonId;
+  }
+
+  getSessionId(): string | null {
+    return this.session?.id ?? null;
+  }
+
+  screen(screenId: string, opts?: { layoutId?: string }): void {
+    this.safe(() => {
+      const layoutId = opts?.layoutId;
+      if (!isIdent(screenId) || (layoutId !== undefined && !isIdent(layoutId))) {
+        this.dropInvalid('screen', screenId);
+        return;
+      }
+      this.currentScreen = screenId;
+      this.currentLayout = layoutId;
+      if (this.consent.analytics) this.emitScreenView();
+    });
+  }
+
+  tap(targetId: string, coords?: { x?: number; y?: number }): void {
+    this.safe(() => {
+      if (!this.consent.analytics || this.onSensitiveScreen()) return;
+      this.emit({ type: 'tap', target_id: targetId, x: coords?.x, y: coords?.y }, 'analytics');
+    });
+  }
+
+  scroll(targetId: string, maxOffsetY: number, durationMs: number): void {
+    this.safe(() => {
+      if (!this.consent.analytics || this.onSensitiveScreen()) return;
+      const duration = Number.isFinite(durationMs) ? Math.round(durationMs) : durationMs;
+      this.emit({ type: 'scroll_summary', target_id: targetId, max_offset_y: maxOffsetY, duration_ms: duration }, 'analytics');
+    });
+  }
+
+  track(name: string, props?: Props): void {
+    this.safe(() => {
+      if (!this.consent.analytics) return;
+      if (props !== undefined && !validateProps(props)) {
+        this.dropInvalid('custom', 'props');
+        return;
+      }
+      this.emit({ type: 'custom', name, props: props === undefined ? undefined : { ...props } }, 'analytics');
+    });
+  }
+
+  /** Diagnostics: only the error kind (e.g. `TypeError`) — never messages or stacks. */
+  captureError(errorType: string, handled: boolean): void {
+    this.safe(() => {
+      if (!this.consent.diagnostics) return;
+      this.emit({ type: 'error_summary', error_type: errorType, handled }, 'diagnostics');
+    });
+  }
+
+  onBackground(): void {
+    this.safe(() => {
+      if (this.backgroundAt !== null) return;
+      const t = this.now();
+      this.backgroundAt = t;
+      if (this.consent.analytics) {
+        this.emit({ type: 'app_background', foreground_ms: Math.max(0, t - this.fgAnchor) }, 'analytics');
+      }
+      this.kick(true);
+    });
+  }
+
+  onForeground(): void {
+    this.safe(() => {
+      if (this.backgroundAt === null) return;
+      const t = this.now();
+      const away = t - this.backgroundAt;
+      this.backgroundAt = null;
+      this.fgAnchor = t;
+      const expired = away >= this.cfg.sessionTimeoutMs;
+      if (this.consent.analytics) {
+        if (expired) this.startSession(true);
+        else this.emit({ type: 'app_foreground' }, 'analytics');
+      } else if (expired) {
+        this.session = null;
+      }
+    });
+  }
+
+  /** New anonymous identity and session (e.g. on logout). Queued events keep their old identity. */
+  reset(): void {
+    this.safe(() => {
+      const any = this.consent.analytics || this.consent.diagnostics;
+      this.anonId = any ? this.uuid() : null;
+      this.persist(KEY_ANON, this.anonId ?? '');
+      this.session = null;
+      this.lastEmittedScreen = null;
+      if (this.consent.analytics) this.startSession(false);
+    });
+  }
+
+  /** Sends everything queued. Explicit flushes skip backoff (but honour 429 Retry-After). */
+  async flush(): Promise<void> {
+    if (this.disposed) return;
+    try {
+      while (this.inflight) await this.inflight;
+      this.inflight = this.drain(true).finally(() => {
+        this.inflight = null;
+      });
+      await this.inflight;
+    } catch (err) {
+      this.log('flush failed', err);
+    }
+  }
+
+  /** Resolves when no delivery is in flight. */
+  async idle(): Promise<void> {
+    while (this.inflight) await this.inflight;
+  }
+
+  queueSize(): number {
+    return this.queue.length;
+  }
+
+  // ───────────────────────── consent & sessions ─────────────────────────
+
+  private applyConsent(next: Consent, persist: boolean): void {
+    const prev = this.consent;
+    this.consent = next;
+    if (persist) this.persist(KEY_CONSENT, JSON.stringify(next));
+
+    const anyNow = next.analytics || next.diagnostics;
+    if (anyNow && !this.anonId) {
+      this.anonId = this.uuid();
+      this.persist(KEY_ANON, this.anonId);
+    }
+
+    if (prev.analytics && !next.analytics) {
+      this.purge(['analytics', 'replay']);
+      this.session = null;
+      this.lastEmittedScreen = null;
+    }
+    if (prev.diagnostics && !next.diagnostics) this.purge(['diagnostics']);
+    if (!anyNow) this.session = null;
+
+    const prevReplay = prev.analytics && prev.replay;
+    const nowReplay = next.analytics && next.replay;
+    if (prevReplay && !nowReplay) {
+      for (const { event } of this.queue) {
+        delete event.x;
+        delete event.y;
+      }
+    }
+
+    if (!prev.analytics && next.analytics) this.startSession(false);
+
+    if (anyNow) this.ensureIntervalTimer();
+    else {
+      this.clearTimer('intervalTimer');
+      this.clearTimer('retryTimer');
+    }
+  }
+
+  private startSession(fromForeground: boolean): void {
+    this.session = { id: this.uuid(), seq: 0 };
+    this.lastEmittedScreen = null;
+    this.fgAnchor = this.now();
+    this.emit({ type: 'session_start' }, 'analytics', true);
+    if (fromForeground) this.emit({ type: 'app_foreground' }, 'analytics');
+    if (this.currentScreen) this.emitScreenView();
+  }
+
+  private emitScreenView(): void {
+    const screenId = this.currentScreen;
+    if (!screenId) return;
+    const ok = this.emit(
+      {
+        type: 'screen_view',
+        screen_id: screenId,
+        prev_screen_id: this.lastEmittedScreen ?? undefined,
+        layout_id: this.currentLayout,
+        sensitive: this.sensitive.has(screenId) ? true : undefined,
+      },
+      'analytics',
+    );
+    if (ok) this.lastEmittedScreen = screenId;
+  }
+
+  private onSensitiveScreen(): boolean {
+    return this.currentScreen !== null && this.sensitive.has(this.currentScreen);
+  }
+
+  private purge(purposes: Purpose[]): void {
+    this.queue = this.queue.filter((e) => !purposes.includes(e.event.purpose));
+  }
+
+  // ───────────────────────── capture ─────────────────────────
+
+  private emit(input: EventInput, purpose: Purpose, noScreen = false): boolean {
+    if (this.disposed || !this.initialized) return false;
+    if (purpose === 'diagnostics' ? !this.consent.diagnostics : !this.consent.analytics) return false;
+    if (!this.anonId) return false;
+    if (!this.session) this.session = { id: this.uuid(), seq: 0 };
+
+    const event: AnalyticsEvent = {
+      id: this.uuid(),
+      type: input.type,
+      session_id: this.session.id,
+      seq: this.session.seq + 1,
+      ts: Math.round(this.now()),
+      purpose,
+    };
+    // Diagnostics events carry the screen only when analytics (navigation) consent exists too.
+    const screenAllowed = purpose !== 'diagnostics' || this.consent.analytics;
+    if (!noScreen && screenAllowed && input.screen_id === undefined && this.currentScreen) {
+      event.screen_id = this.currentScreen;
+    }
+    for (const [k, v] of Object.entries(input)) {
+      if (v !== undefined && k !== 'type') (event as unknown as Record<string, unknown>)[k] = v;
+    }
+
+    const reason = validateEvent(event);
+    if (reason) {
+      this.dropInvalid(input.type, reason);
+      return false;
+    }
+    // Coordinates are validated above, then kept only with replay consent.
+    if (event.type === 'tap' && !(this.consent.analytics && this.consent.replay)) {
+      delete event.x;
+      delete event.y;
+    }
+
+    this.session.seq = event.seq;
+    this.queue.push({ event, anonId: this.anonId });
+    while (this.queue.length > this.cfg.maxQueueSize) {
+      this.queue.shift();
+      this.stats.droppedOverflow++;
+    }
+    if (this.queue.length >= this.cfg.flushAt) this.kick(false);
+    return true;
+  }
+
+  // ───────────────────────── delivery ─────────────────────────
+
+  /** Starts a background drain if none is running. */
+  private kick(_urgent: boolean): void {
+    if (this.inflight || this.disposed || this.queue.length === 0) return;
+    this.inflight = this.drain(false).finally(() => {
+      this.inflight = null;
+    });
+  }
+
+  private async drain(explicit: boolean): Promise<void> {
+    while (!this.paused && !this.disposed) {
+      const t = this.now();
+      if (t < this.notBefore) {
+        this.scheduleRetry(this.notBefore - t);
+        return;
+      }
+      if (!explicit && t < this.backoffUntil) return;
+
+      const next = this.nextBatch();
+      if (!next) return;
+      const { batch, ids } = next;
+
+      let res: TransportResult;
+      try {
+        res = await this.deps.transport(batch);
+      } catch (err) {
+        this.log('transport error', err);
+        res = { status: 0 };
+      }
+      const s = res.status;
+
+      if (s >= 200 && s < 300) {
+        this.remove(ids);
+        this.pending = null;
+        this.backoffAttempt = 0;
+        this.backoffUntil = 0;
+        this.batchLimit = this.cfg.maxBatchSize;
+        this.stats.sentBatches++;
+        continue;
+      }
+      if (s === 401) {
+        this.remove(ids);
+        this.pending = null;
+        this.stats.droppedRejected += ids.size;
+        this.paused = true;
+        this.log('project key rejected (401); sending paused');
+        return;
+      }
+      if (s === 413) {
+        this.pending = null;
+        if (ids.size <= 1) {
+          this.remove(ids);
+          this.stats.droppedRejected += ids.size;
+        } else {
+          this.batchLimit = Math.max(1, Math.floor(ids.size / 2));
+        }
+        continue;
+      }
+      if (s === 429) {
+        this.notBefore = this.now() + (res.retryAfterMs ?? DEFAULT_RETRY_AFTER_MS);
+        this.scheduleRetry(this.notBefore - this.now());
+        return;
+      }
+      if (s >= 400 && s < 500 && s !== 408) {
+        this.remove(ids);
+        this.pending = null;
+        this.stats.droppedRejected += ids.size;
+        this.log(`batch rejected (${s}); dropped`);
+        continue;
+      }
+      // Network error, 408 or 5xx → keep the batch (same batch_id) and back off.
+      this.backoffAttempt++;
+      const base = Math.min(MAX_BACKOFF_MS, 1000 * 2 ** (this.backoffAttempt - 1));
+      const delay = Math.round(base * (0.5 + this.random() * 0.5));
+      this.backoffUntil = this.now() + delay;
+      this.scheduleRetry(delay);
+      return;
+    }
+  }
+
+  private nextBatch(): { batch: Batch; ids: Set<string> } | null {
+    if (this.queue.length === 0) {
+      this.pending = null;
+      return null;
+    }
+    let entries: QueueEntry[] = [];
+    if (this.pending) {
+      const p = this.pending;
+      entries = this.queue.filter((e) => p.ids.has(e.event.id));
+      if (entries.length === 0) this.pending = null;
+    }
+    if (!this.pending) {
+      const anonId = this.queue[0]!.anonId;
+      for (const e of this.queue) {
+        if (e.anonId !== anonId || entries.length >= this.batchLimit) break;
+        entries.push(e);
+      }
+      this.pending = { batchId: this.uuid(), anonId, ids: new Set(entries.map((e) => e.event.id)) };
+    }
+    const p = this.pending!;
+    const d = this.deps.device;
+    const batch: Batch = {
+      protocol_version: 1,
+      project_key: this.cfg.projectKey,
+      batch_id: p.batchId,
+      sent_at: Math.round(this.now()),
+      sdk: { name: this.deps.sdk.name, version: this.deps.sdk.version },
+      app: this.cfg.appBuild ? { version: this.cfg.appVersion, build: this.cfg.appBuild } : { version: this.cfg.appVersion },
+      device: {
+        platform: d.platform,
+        ui_toolkit: d.uiToolkit,
+        ...(d.osVersion ? { os_version: d.osVersion } : {}),
+        ...(d.formFactor ? { form_factor: d.formFactor } : {}),
+      },
+      anon_id: p.anonId,
+      events: entries.map((e) => ({ ...e.event, ...(e.event.props ? { props: { ...e.event.props } } : {}) })),
+    };
+    return { batch, ids: new Set(p.ids) };
+  }
+
+  private remove(ids: Set<string>): void {
+    this.queue = this.queue.filter((e) => !ids.has(e.event.id));
+  }
+
+  // ───────────────────────── timers & utils ─────────────────────────
+
+  private scheduleRetry(ms: number): void {
+    this.clearTimer('retryTimer');
+    if (this.disposed) return;
+    this.retryTimer = this.timers.setTimeout(() => {
+      this.retryTimer = null;
+      this.kick(false);
+    }, Math.max(0, ms));
+  }
+
+  private ensureIntervalTimer(): void {
+    if (this.intervalTimer !== null || this.cfg.flushIntervalMs <= 0 || this.disposed) return;
+    const tick = () => {
+      this.intervalTimer = null;
+      if (this.disposed || !(this.consent.analytics || this.consent.diagnostics)) return;
+      this.kick(false);
+      this.intervalTimer = this.timers.setTimeout(tick, this.cfg.flushIntervalMs);
+    };
+    this.intervalTimer = this.timers.setTimeout(tick, this.cfg.flushIntervalMs);
+  }
+
+  private clearTimer(which: 'retryTimer' | 'intervalTimer'): void {
+    if (this[which] !== null) {
+      this.timers.clearTimeout(this[which]);
+      this[which] = null;
+    }
+  }
+
+  private persist(key: string, value: string): void {
+    this.deps.storage.setItem(key, value).catch((err) => this.log('storage write failed', err));
+  }
+
+  private dropInvalid(what: string, reason: string): void {
+    this.stats.droppedInvalid++;
+    this.log(`dropped invalid ${what}: ${reason}`);
+  }
+
+  private safe(fn: () => void): void {
+    try {
+      fn();
+    } catch (err) {
+      this.log('internal error', err);
+    }
+  }
+
+  private log(msg: string, err?: unknown): void {
+    if (this.cfg.debug) console.warn(`[app-analytics] ${msg}`, err ?? '');
+  }
+}

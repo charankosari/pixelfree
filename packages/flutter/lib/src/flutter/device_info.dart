@@ -1,0 +1,43 @@
+import 'dart:ui' as ui;
+
+import '../core/interfaces.dart';
+import 'platform/platform_stub.dart'
+    if (dart.library.io) 'platform/platform_io.dart' as plat;
+
+/// Detects coarse, non-identifying device context.
+///
+/// Form factor is a heuristic on the logical size of the first Flutter view
+/// (no MediaQuery / BuildContext needed): desktop OS → `desktop`; otherwise a
+/// shortest side ≥ 600 logical px → `tablet`, else `phone`. Returns no form
+/// factor when the view has no size yet (before the first frame).
+DeviceInfo detectDeviceInfo() {
+  final platform = plat.platformName();
+  return DeviceInfo(
+    platform: platform,
+    osVersion: plat.osMajorVersion(),
+    uiToolkit: 'flutter',
+    formFactor: _formFactor(platform),
+  );
+}
+
+String? _formFactor(String platform) {
+  try {
+    if (plat.isDesktopOs()) return 'desktop';
+    final dispatcher = ui.PlatformDispatcher.instance;
+    final ui.FlutterView? view = dispatcher.implicitView ??
+        (dispatcher.views.isEmpty ? null : dispatcher.views.first);
+    if (view == null || view.devicePixelRatio <= 0) return null;
+    final logical = view.physicalSize / view.devicePixelRatio;
+    if (logical.isEmpty) return null;
+    if (platform == 'web') {
+      // Browser window width is the best signal we have on web.
+      final w = logical.width;
+      if (w < 600) return 'phone';
+      if (w < 1024) return 'tablet';
+      return 'desktop';
+    }
+    return logical.shortestSide >= 600 ? 'tablet' : 'phone';
+  } catch (_) {
+    return null;
+  }
+}
