@@ -1,5 +1,16 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "jsx": "react-jsx", "lib": ["ES2020"], "types": [] },
-  "include": ["src", "test"]
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": [
+      "ES2020"
+    ],
+    "types": [],
+    "module": "ESNext",
+    "moduleResolution": "bundler"
+  },
+  "include": [
+    "src",
+    "test"
+  ]
 }

@@ -1,4 +1,4 @@
-# app-analytics-server
+# pixelfree-server
 
 Rust (Axum + Tokio) service that serves both **event ingestion** (`POST /v1/events/batch`)
 and the **admin/query API** (`/v1/admin/...`) used by the dashboard.
@@ -25,8 +25,8 @@ Server only, against existing databases:
 ```sh
 cd services/ingestion
 ADMIN_TOKEN=dev-admin-token \
-DATABASE_URL=postgres://app_analytics:app_analytics@localhost:5432/app_analytics \
-CLICKHOUSE_URL=http://localhost:8123 CLICKHOUSE_USER=app_analytics CLICKHOUSE_PASSWORD=app_analytics \
+DATABASE_URL=postgres://pixelfree:pixelfree@localhost:5432/pixelfree \
+CLICKHOUSE_URL=http://localhost:8123 CLICKHOUSE_USER=pixelfree CLICKHOUSE_PASSWORD=pixelfree \
 cargo run --release
 ```
 
@@ -43,10 +43,10 @@ cargo clippy --all-targets -- -D warnings
 |---|---|---|
 | `ADMIN_TOKEN` | — (**required**) | Bearer token for `/v1/admin`. The server refuses to start without it. |
 | `BIND_ADDR` | `0.0.0.0:8080` | |
-| `DATABASE_URL` | `postgres://app_analytics:app_analytics@localhost:5432/app_analytics` | Pool connects lazily; requests return 503 until reachable. |
+| `DATABASE_URL` | `postgres://pixelfree:pixelfree@localhost:5432/pixelfree` | Pool connects lazily; requests return 503 until reachable. |
 | `CLICKHOUSE_URL` | `http://localhost:8123` | HTTP interface. Plain HTTP only in this MVP (no TLS compiled in). |
 | `CLICKHOUSE_USER` / `CLICKHOUSE_PASSWORD` | `default` / empty | Sent as `X-ClickHouse-User` / `X-ClickHouse-Key`. |
-| `CLICKHOUSE_DB` | `app_analytics` | |
+| `CLICKHOUSE_DB` | `pixelfree` | |
 | `RATE_LIMIT_PER_SEC` | `200` | Token-bucket refill per project key (requests/s). `0` disables. |
 | `RATE_LIMIT_BURST` | `1000` | Bucket capacity per project key. |
 | `KEY_CACHE_TTL_SECS` | `30` | In-memory cache of project-key lookups (positive and negative). |
@@ -81,7 +81,7 @@ Clock skew: every row stores `client_ts` (event `ts`), `sent_at`, `received_at` 
 ```sh
 cat > /tmp/batch.json <<'EOF'
 {"protocol_version":1,"project_key":"pk_demo_local","batch_id":"0b8a4a6e-0000-4000-8000-000000000001",
- "sent_at":1764590460000,"sdk":{"name":"app-analytics-react-native","version":"0.1.0"},
+ "sent_at":1764590460000,"sdk":{"name":"pixelfree-react-native","version":"0.1.0"},
  "app":{"version":"1.2.0"},"device":{"platform":"android","os_version":"15","ui_toolkit":"react_native"},
  "anon_id":"a3f1c2d4-0000-4000-8000-000000000001",
  "events":[{"id":"0e0a0000-0000-4000-8000-000000000001","type":"session_start",

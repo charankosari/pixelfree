@@ -1,4 +1,4 @@
-import 'package:app_analytics/app_analytics_core.dart';
+import 'package:pixelfree/pixelfree_core.dart';
 import 'package:test/test.dart';
 
 const _id = '0b8a4a6e-1d2c-4f5e-8a9b-0c1d2e3f4a5b';

@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
-use app_analytics_server::clickhouse::ClickHouse;
-use app_analytics_server::config::Config;
-use app_analytics_server::limits::{KeyCache, RateLimiter};
-use app_analytics_server::postgres::Postgres;
-use app_analytics_server::validation::BatchValidator;
-use app_analytics_server::{AppState, router};
+use pixelfree_server::clickhouse::ClickHouse;
+use pixelfree_server::config::Config;
+use pixelfree_server::limits::{KeyCache, RateLimiter};
+use pixelfree_server::postgres::Postgres;
+use pixelfree_server::validation::BatchValidator;
+use pixelfree_server::{AppState, router};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -51,7 +51,7 @@ async fn main() -> anyhow::Result<()> {
     });
 
     let listener = tokio::net::TcpListener::bind(&cfg.bind_addr).await?;
-    tracing::info!(addr = %cfg.bind_addr, "app-analytics-server listening");
+    tracing::info!(addr = %cfg.bind_addr, "pixelfree-server listening");
     axum::serve(listener, router(state))
         .with_graceful_shutdown(shutdown())
         .await?;

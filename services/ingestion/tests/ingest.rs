@@ -368,7 +368,7 @@ async fn retried_batch_produces_identical_dedup_keys() {
     )
     .await;
     let rows = h.sink.rows.lock().unwrap().clone();
-    let key = |r: &app_analytics_server::model::EventRow| {
+    let key = |r: &pixelfree_server::model::EventRow| {
         (
             r.project_id.clone(),
             r.client_ts.clone(),

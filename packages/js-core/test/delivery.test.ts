@@ -107,7 +107,7 @@ describe('delivery', () => {
 
   it('consent set before init() wins over stored consent', async () => {
     const storage: KeyValueStorage = {
-      getItem: async (k) => (k === 'app_analytics.consent' ? JSON.stringify(grant) : null),
+      getItem: async (k) => (k === 'pixelfree.consent' ? JSON.stringify(grant) : null),
       setItem: async () => undefined,
     };
     const { core } = setup({ storage });

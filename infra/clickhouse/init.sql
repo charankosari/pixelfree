@@ -1,4 +1,4 @@
--- app-analytics ClickHouse schema (protocol v1).
+-- pixelfree ClickHouse schema (protocol v1).
 --
 -- Dedup design
 -- ------------
@@ -31,9 +31,9 @@
 --     protocol's value types (string / number / bool / null), which Map(String,String)
 --     would erase. Query with JSONExtractString(props, 'key'), JSONExtractFloat, etc.
 
-CREATE DATABASE IF NOT EXISTS app_analytics;
+CREATE DATABASE IF NOT EXISTS pixelfree;
 
-CREATE TABLE IF NOT EXISTS app_analytics.events
+CREATE TABLE IF NOT EXISTS pixelfree.events
 (
     -- tenant + identity
     project_id        UUID,

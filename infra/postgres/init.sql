@@ -1,4 +1,4 @@
--- app-analytics metadata (Postgres). Executed once on first container start.
+-- pixelfree metadata (Postgres). Executed once on first container start.
 
 CREATE TABLE IF NOT EXISTS projects (
     id          UUID PRIMARY KEY,

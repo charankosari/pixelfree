@@ -1,5 +1,5 @@
 {
-  "name": "app-analytics",
+  "name": "pixelfree",
   "private": true,
   "description": "Privacy-first, screenshot-free mobile analytics: SDKs for React Native and Flutter (Android/iOS native next), Rust ingestion, React dashboard.",
   "license": "Apache-2.0",

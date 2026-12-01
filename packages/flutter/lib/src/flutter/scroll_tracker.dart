@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../core/analytics_core.dart';
-import 'app_analytics.dart';
+import 'pixelfree.dart';
 
 /// Coalesces each vertical scroll gesture of the scrollable below it into a
 /// single `scroll_summary` event (sent on [ScrollEndNotification]).
@@ -32,7 +32,7 @@ class AnalyticsScrollTracker extends StatefulWidget {
   /// Which nested scrollable to track; 0 = the nearest one below.
   final int depth;
 
-  /// Defaults to [AppAnalytics.core].
+  /// Defaults to [Pixelfree.core].
   final AnalyticsCore? core;
 
   @override
@@ -69,7 +69,7 @@ class _AnalyticsScrollTrackerState extends State<AnalyticsScrollTracker> {
         if (sw != null) {
           sw.stop();
           _maxOffset = math.max(_maxOffset, _offsetOf(n.metrics));
-          (widget.core ?? AppAnalytics.core)?.scroll(
+          (widget.core ?? Pixelfree.core)?.scroll(
             widget.targetId,
             maxOffsetY: _maxOffset,
             durationMs: sw.elapsedMilliseconds,

@@ -68,7 +68,7 @@ async function run(s: Scenario) {
       },
       storage: memoryStorage(),
       device: { platform: 'android', osVersion: '15', uiToolkit: 'react_native', formFactor: 'phone' },
-      sdk: { name: 'app-analytics-js-core', version: '0.0.0-test' },
+      sdk: { name: 'pixelfree-js-core', version: '0.0.0-test' },
       now: () => clock,
       timers: { setTimeout: () => 0, clearTimeout: () => undefined },
     },

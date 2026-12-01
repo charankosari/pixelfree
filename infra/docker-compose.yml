@@ -1,15 +1,15 @@
-# Local development stack: ClickHouse + Postgres + app-analytics-server.
+# Local development stack: ClickHouse + Postgres + pixelfree-server.
 #   docker compose -f infra/docker-compose.yml up -d --build
 # Server: http://localhost:8080  (admin token: dev-admin-token, demo key: pk_demo_local)
 
-name: app-analytics
+name: pixelfree
 
 services:
   clickhouse:
     image: clickhouse/clickhouse-server:24.8
     environment:
-      CLICKHOUSE_USER: app_analytics
-      CLICKHOUSE_PASSWORD: app_analytics
+      CLICKHOUSE_USER: pixelfree
+      CLICKHOUSE_PASSWORD: pixelfree
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
     ports:
       - "8123:8123"
@@ -27,16 +27,16 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: app_analytics
-      POSTGRES_PASSWORD: app_analytics
-      POSTGRES_DB: app_analytics
+      POSTGRES_USER: pixelfree
+      POSTGRES_PASSWORD: pixelfree
+      POSTGRES_DB: pixelfree
     ports:
       - "5432:5432"
     volumes:
       - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U app_analytics -d app_analytics"]
+      test: ["CMD-SHELL", "pg_isready -U pixelfree -d pixelfree"]
       interval: 3s
       timeout: 3s
       retries: 40
@@ -47,17 +47,18 @@ services:
       dockerfile: services/ingestion/Dockerfile
     environment:
       BIND_ADDR: 0.0.0.0:8080
-      DATABASE_URL: postgres://app_analytics:app_analytics@postgres:5432/app_analytics
+      DATABASE_URL: postgres://pixelfree:pixelfree@postgres:5432/pixelfree
       CLICKHOUSE_URL: http://clickhouse:8123
-      CLICKHOUSE_USER: app_analytics
-      CLICKHOUSE_PASSWORD: app_analytics
-      CLICKHOUSE_DB: app_analytics
+      CLICKHOUSE_USER: pixelfree
+      CLICKHOUSE_PASSWORD: pixelfree
+      CLICKHOUSE_DB: pixelfree
       ADMIN_TOKEN: dev-admin-token
       RATE_LIMIT_PER_SEC: "200"
       RATE_LIMIT_BURST: "1000"
       RUST_LOG: info
     ports:
-      - "8080:8080"
+      # Host port is configurable if 8080 is taken: PIXELFREE_PORT=8090 docker compose up -d
+      - "${PIXELFREE_PORT:-8080}:8080"
     depends_on:
       clickhouse: { condition: service_healthy }
       postgres: { condition: service_healthy }

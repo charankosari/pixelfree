@@ -4,11 +4,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use app_analytics_server::limits::{KeyCache, RateLimiter};
-use app_analytics_server::model::EventRow;
-use app_analytics_server::store::*;
-use app_analytics_server::validation::BatchValidator;
-use app_analytics_server::{AppState, router};
+use pixelfree_server::limits::{KeyCache, RateLimiter};
+use pixelfree_server::model::EventRow;
+use pixelfree_server::store::*;
+use pixelfree_server::validation::BatchValidator;
+use pixelfree_server::{AppState, router};
 use async_trait::async_trait;
 use axum::Router;
 use axum::body::Body;
@@ -228,7 +228,7 @@ pub fn batch(key: &str, events: Vec<Value>) -> Value {
         "project_key": key,
         "batch_id": "0b8a4a6e-0000-4000-8000-000000000001",
         "sent_at": 1_764_590_460_000u64,
-        "sdk": { "name": "app-analytics-react-native", "version": "0.1.0" },
+        "sdk": { "name": "pixelfree-react-native", "version": "0.1.0" },
         "app": { "version": "1.2.0", "build": "120" },
         "device": { "platform": "android", "os_version": "15", "ui_toolkit": "react_native", "form_factor": "phone" },
         "anon_id": "a3f1c2d4-0000-4000-8000-000000000001",

@@ -2,3 +2,4 @@ packages:
   - "packages/js-core"
   - "packages/react-native"
   - "dashboard"
+  - "examples/expo-shop"

@@ -2,7 +2,7 @@
 /**
  * Sends realistic e-commerce sessions through the real SDK core to a server.
  *
- *   pnpm --filter @app-analytics/core build
+ *   pnpm --filter @pixelfree/core build
  *   node examples/simulator/simulate.mjs --users 50 --endpoint http://localhost:8080 --key pk_demo_local
  *
  * Each simulated user gets its own AnalyticsCore with a fake clock, so session
@@ -54,7 +54,7 @@ async function simulateUser(i) {
         uiToolkit: chance(0.5) ? 'react_native' : 'flutter',
         formFactor: chance(0.9) ? 'phone' : 'tablet',
       },
-      sdk: { name: 'app-analytics-simulator', version: '0.1.0' },
+      sdk: { name: 'pixelfree-simulator', version: '0.1.0' },
       now: () => clock,
       timers: { setTimeout: () => 0, clearTimeout: () => undefined },
     },

@@ -1,4 +1,4 @@
-# app-analytics protocol — v1
+# pixelfree protocol — v1
 
 This document is the **contract** between every client SDK (React Native, Flutter,
 Android Kotlin/Java, and future iOS/web SDKs) and the ingestion service.
@@ -41,7 +41,7 @@ A `screen_view` re-emitted at session start never carries `prev_screen_id`.
   "project_key": "pk_demo_123",
   "batch_id": "0b8a4a6e-…",
   "sent_at": 1764590400000,
-  "sdk": { "name": "app-analytics-react-native", "version": "0.1.0" },
+  "sdk": { "name": "pixelfree-react-native", "version": "0.1.0" },
   "app": { "version": "1.2.0", "build": "120" },
   "device": {
     "platform": "android",

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://app-analytics.dev/schema/batch.v1.schema.json",
-  "title": "app-analytics event batch v1",
+  "$id": "https://pixelfree.dev/schema/batch.v1.schema.json",
+  "title": "pixelfree event batch v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["protocol_version", "project_key", "batch_id", "sent_at", "sdk", "app", "device", "anon_id", "events"],

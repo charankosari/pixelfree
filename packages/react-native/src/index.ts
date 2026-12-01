@@ -1,4 +1,4 @@
-export { AppAnalytics, errorTypeOf, SDK_NAME, SDK_VERSION, type ReactNativeAnalyticsConfig } from './client';
+export { Pixelfree, errorTypeOf, SDK_NAME, SDK_VERSION, type ReactNativeAnalyticsConfig } from './client';
 export {
   AnalyticsProvider,
   useAnalytics,
@@ -9,7 +9,8 @@ export {
   TrackedPressable,
   type AnalyticsProviderProps,
   type TrackedPressableProps,
+  type TrackedPressableRef,
   type ScrollTrackingHandlers,
 } from './react';
 export { toScreenId, expoRouterScreenId } from './screenId';
-export type { Consent, Props, AnalyticsConfig } from '@app-analytics/core';
+export type { Consent, Props, AnalyticsConfig } from '@pixelfree/core';

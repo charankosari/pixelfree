@@ -8,11 +8,11 @@ import {
   type KeyValueStorage,
   type Props,
   type Transport,
-} from '@app-analytics/core';
-import { AppState, Dimensions, Platform, type AppStateStatus, type GestureResponderEvent } from 'react-native';
+} from '@pixelfree/core';
+import { AppState, Dimensions, Platform, type GestureResponderEvent } from 'react-native';
 import { toScreenId } from './screenId';
 
-export const SDK_NAME = 'app-analytics-react-native';
+export const SDK_NAME = 'pixelfree-react-native';
 export const SDK_VERSION = '0.1.0';
 
 export interface ReactNativeAnalyticsConfig extends AnalyticsConfig {
@@ -59,7 +59,7 @@ interface ErrorUtilsLike {
  * (normally via `<AnalyticsProvider>`), call {@link setConsent} after your
  * privacy flow — nothing is captured before that.
  */
-export class AppAnalytics {
+export class Pixelfree {
   readonly core: AnalyticsCore;
   readonly ready: Promise<void>;
   private appStateSub: { remove(): void } | null = null;
@@ -146,7 +146,8 @@ export class AppAnalytics {
   }
 
   private attachLifecycle(): void {
-    let last: AppStateStatus = AppState.currentState;
+    // currentState may be null/undefined before the first event on newer RN versions.
+    let last: string | null | undefined = AppState.currentState;
     this.appStateSub = AppState.addEventListener('change', (next) => {
       // iOS passes through "inactive" (control centre, app switcher); only real transitions count.
       if (next === 'background' && last !== 'background') this.core.onBackground();

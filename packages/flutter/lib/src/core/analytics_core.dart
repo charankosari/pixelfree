@@ -17,7 +17,7 @@ import 'interfaces.dart';
 import 'queue.dart';
 import 'validator.dart';
 
-const String kSdkName = 'app-analytics-flutter';
+const String kSdkName = 'pixelfree-flutter';
 const String kSdkVersion = '0.1.0';
 const int kProtocolVersion = 1;
 
@@ -123,8 +123,8 @@ class AnalyticsCore {
   /// True after a 401: sending is paused for the lifetime of this instance.
   bool get isSendingPaused => _paused;
 
-  String get _consentKey => 'app_analytics.${config.projectKey}.consent';
-  String get _anonIdKey => 'app_analytics.${config.projectKey}.anon_id';
+  String get _consentKey => 'pixelfree.${config.projectKey}.consent';
+  String get _anonIdKey => 'pixelfree.${config.projectKey}.anon_id';
 
   // ========================================================================
   // Public API — none of these may throw into host-app code.
@@ -677,7 +677,7 @@ class AnalyticsCore {
   void _log(String message) {
     if (!config.debug) return;
     try {
-      _logger('[app_analytics] $message');
+      _logger('[pixelfree] $message');
     } catch (_) {}
   }
 

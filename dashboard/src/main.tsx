@@ -4,8 +4,8 @@ import { createApi, type Connection, type Project } from './api';
 import { FunnelView, OverviewView, ScreensView, SessionsView } from './components/Views';
 import './styles.css';
 
-const CONN_KEY = 'app_analytics.dashboard.connection';
-const PROJECT_KEY = 'app_analytics.dashboard.project';
+const CONN_KEY = 'pixelfree.dashboard.connection';
+const PROJECT_KEY = 'pixelfree.dashboard.project';
 
 function loadConn(): Connection | null {
   try {
@@ -27,7 +27,7 @@ function Login({ onConnect }: { onConnect: (c: Connection) => void }) {
         onConnect({ baseUrl, token });
       }}
     >
-      <div className="brand">app-analytics<small>Privacy-first mobile analytics</small></div>
+      <div className="brand">pixelfree<small>Privacy-first mobile analytics</small></div>
       <label htmlFor="url">Server URL</label>
       <input id="url" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
       <label htmlFor="token">Admin token</label>
@@ -107,7 +107,7 @@ function App() {
   return (
     <div className="app">
       <aside className="sidebar">
-        <div className="brand">app-analytics<small>{current ? current.name : 'No project'}</small></div>
+        <div className="brand">pixelfree<small>{current ? current.name : 'No project'}</small></div>
         <nav className="nav">
           {TABS.map(([id, label]) => (
             <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>

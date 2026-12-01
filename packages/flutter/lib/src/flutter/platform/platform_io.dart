@@ -16,7 +16,7 @@ String platformName() {
 ///   `"Version 18.1 (Build 22B83)"` → `"18"`.
 /// * Android: Dart reports the *kernel* uname string here, not the Android
 ///   release, so we return null (the field is optional). Pass an explicit
-///   `DeviceInfo` to `AppAnalytics.setup` if you have the release from a
+///   `DeviceInfo` to `Pixelfree.setup` if you have the release from a
 ///   plugin such as device_info_plus.
 /// * Windows / Linux: kernel/NT versions are not meaningful majors → null.
 String? osMajorVersion() {

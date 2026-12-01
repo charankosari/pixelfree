@@ -1,4 +1,4 @@
-//! app-analytics server: event ingestion + admin query API.
+//! pixelfree server: event ingestion + admin query API.
 
 pub mod admin;
 pub mod clickhouse;
@@ -16,7 +16,8 @@ use std::sync::Arc;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post};
-use tower_http::cors::CorsLayer;
+use axum::http::{Method, header};
+use tower_http::cors::{Any, CorsLayer};
 use tower_http::trace::TraceLayer;
 
 use crate::limits::{KeyCache, RateLimiter};
@@ -52,7 +53,14 @@ pub fn router(state: Arc<AppState>) -> Router {
             admin::require_admin,
         ))
         // Dashboard runs on another origin; auth is a bearer token, not cookies.
-        .layer(CorsLayer::permissive());
+        // Browsers never let a `*` allow-headers wildcard cover `Authorization`,
+        // so the header must be listed explicitly.
+        .layer(
+            CorsLayer::new()
+                .allow_origin(Any)
+                .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
+                .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]),
+        );
 
     Router::new()
         .route("/healthz", get(|| async { "ok" }))

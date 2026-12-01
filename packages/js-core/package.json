@@ -1,7 +1,7 @@
 {
-  "name": "@app-analytics/core",
+  "name": "@pixelfree/core",
   "version": "0.1.0",
-  "description": "Platform-independent engine for app-analytics SDKs: consent, sessions, validation, queue and delivery.",
+  "description": "Platform-independent engine for pixelfree SDKs: consent, sessions, validation, queue and delivery.",
   "license": "Apache-2.0",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

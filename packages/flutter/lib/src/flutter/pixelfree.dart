@@ -14,13 +14,13 @@ import 'shared_preferences_storage.dart';
 /// Singleton facade wiring [AnalyticsCore] to Flutter.
 ///
 /// ```dart
-/// await AppAnalytics.setup(const AnalyticsConfig(
+/// await Pixelfree.setup(const AnalyticsConfig(
 ///   projectKey: 'pk_live_abc123',
 ///   endpoint: 'https://ingest.example.com',
 ///   appVersion: '1.2.0',
 /// ));
 /// // after your consent UI:
-/// AppAnalytics.setConsent(const Consent(analytics: true));
+/// Pixelfree.setConsent(const Consent(analytics: true));
 /// ```
 ///
 /// Every static method is safe to call before [setup] (it is a no-op) and
@@ -34,8 +34,8 @@ import 'shared_preferences_storage.dart';
 /// before the OS suspends the process. `inactive` alone (iOS control centre,
 /// incoming-call banner, Android multi-window focus loss) is deliberately
 /// *not* treated as background because the app is still visible.
-class AppAnalytics {
-  AppAnalytics._();
+class Pixelfree {
+  Pixelfree._();
 
   static AnalyticsCore? _core;
   static Future<void>? _ready;
@@ -67,7 +67,7 @@ class AppAnalytics {
   }) {
     final existing = _ready;
     if (existing != null) {
-      if (config.debug) debugPrint('[app_analytics] setup() called twice; ignored');
+      if (config.debug) debugPrint('[pixelfree] setup() called twice; ignored');
       return existing;
     }
     final ready = _setup(config, transport, storage, deviceInfo, captureErrors, logger);
@@ -113,7 +113,7 @@ class AppAnalytics {
 
       await core.init();
     } catch (e) {
-      if (config.debug) debugPrint('[app_analytics] setup failed: $e');
+      if (config.debug) debugPrint('[pixelfree] setup failed: $e');
     }
   }
 
@@ -174,7 +174,7 @@ class AppAnalytics {
       _core?.track(name, props);
 
   /// Reports a handled error kind, e.g.
-  /// `AppAnalytics.captureError(e.runtimeType.toString(), handled: true)`.
+  /// `Pixelfree.captureError(e.runtimeType.toString(), handled: true)`.
   static void captureError(String errorType, {required bool handled}) =>
       _core?.captureError(errorType, handled: handled);
 

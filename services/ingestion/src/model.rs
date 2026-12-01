@@ -46,7 +46,7 @@ impl Envelope {
     }
 }
 
-/// One row of `app_analytics.events` in `JSONEachRow` form.
+/// One row of `pixelfree.events` in `JSONEachRow` form.
 ///
 /// Optional identifier fields are stored as `''` when absent (the protocol
 /// never allows an empty identifier, so `''` unambiguously means "absent").
@@ -219,7 +219,7 @@ mod tests {
         let batch = json!({
             "protocol_version": 1, "project_key": "pk_demo_local",
             "batch_id": "AAAAAAAA-1111-4222-8333-444455556666", "sent_at": 1_764_590_410_000u64,
-            "sdk": {"name": "app-analytics-react-native", "version": "0.1.0"},
+            "sdk": {"name": "pixelfree-react-native", "version": "0.1.0"},
             "app": {"version": "1.2.0"},
             "device": {"platform": "android", "ui_toolkit": "react_native"},
             "anon_id": "bbbbbbbb-1111-4222-8333-444455556666", "events": []

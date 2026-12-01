@@ -46,12 +46,12 @@ impl Config {
             bind_addr: var("BIND_ADDR", "0.0.0.0:8080"),
             database_url: var(
                 "DATABASE_URL",
-                "postgres://app_analytics:app_analytics@localhost:5432/app_analytics",
+                "postgres://pixelfree:pixelfree@localhost:5432/pixelfree",
             ),
             clickhouse_url: var("CLICKHOUSE_URL", "http://localhost:8123"),
             clickhouse_user: var("CLICKHOUSE_USER", "default"),
             clickhouse_password: get("CLICKHOUSE_PASSWORD").unwrap_or_default(),
-            clickhouse_db: var("CLICKHOUSE_DB", "app_analytics"),
+            clickhouse_db: var("CLICKHOUSE_DB", "pixelfree"),
             admin_token,
             rate_limit_per_sec: num("RATE_LIMIT_PER_SEC", 200.0)?,
             rate_limit_burst: num("RATE_LIMIT_BURST", 1000.0)?,
@@ -70,6 +70,6 @@ mod tests {
         assert!(Config::from_lookup(|k| (k == "ADMIN_TOKEN").then(|| "  ".to_string())).is_err());
         let c = Config::from_lookup(|k| (k == "ADMIN_TOKEN").then(|| "t".to_string())).unwrap();
         assert_eq!(c.bind_addr, "0.0.0.0:8080");
-        assert_eq!(c.clickhouse_db, "app_analytics");
+        assert_eq!(c.clickhouse_db, "pixelfree");
     }
 }

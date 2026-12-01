@@ -14,8 +14,8 @@ import {
   type TransportResult,
 } from './types';
 
-const KEY_CONSENT = 'app_analytics.consent';
-const KEY_ANON = 'app_analytics.anon_id';
+const KEY_CONSENT = 'pixelfree.consent';
+const KEY_ANON = 'pixelfree.anon_id';
 const PROTOCOL_MAX_BATCH = 500;
 const MAX_BACKOFF_MS = 5 * 60 * 1000;
 const DEFAULT_RETRY_AFTER_MS = 60 * 1000;
@@ -574,6 +574,6 @@ export class AnalyticsCore {
   }
 
   private log(msg: string, err?: unknown): void {
-    if (this.cfg.debug) console.warn(`[app-analytics] ${msg}`, err ?? '');
+    if (this.cfg.debug) console.warn(`[pixelfree] ${msg}`, err ?? '');
   }
 }

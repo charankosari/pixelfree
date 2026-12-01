@@ -4,7 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import '../core/analytics_core.dart';
-import 'app_analytics.dart';
+import 'pixelfree.dart';
 
 /// Records completed taps on [child] as `tap` events with [targetId].
 ///
@@ -41,7 +41,7 @@ class AnalyticsTap extends StatefulWidget {
   final bool recordCoordinates;
   final HitTestBehavior behavior;
 
-  /// Defaults to [AppAnalytics.core].
+  /// Defaults to [Pixelfree.core].
   final AnalyticsCore? core;
 
   @override
@@ -74,7 +74,7 @@ class _AnalyticsTapState extends State<AnalyticsTap> {
 
   void _record(Offset globalPosition) {
     try {
-      final core = widget.core ?? AppAnalytics.core;
+      final core = widget.core ?? Pixelfree.core;
       if (core == null) return;
       double? x;
       double? y;

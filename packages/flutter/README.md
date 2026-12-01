@@ -1,4 +1,4 @@
-# app_analytics (Flutter)
+# pixelfree (Flutter)
 
 Privacy-first, **screenshot-free** mobile analytics for Flutter. Implements
 [protocol v1](../../protocol/README.md) and the [consent model](../../protocol/consent.md).
@@ -14,8 +14,8 @@ Privacy-first, **screenshot-free** mobile analytics for Flutter. Implements
 
 ```yaml
 dependencies:
-  app_analytics:
-    path: ../app-analytics/packages/flutter   # until published
+  pixelfree:
+    path: ../pixelfree/packages/flutter   # until published
 ```
 
 Requires Flutter ≥ 3.27 / Dart ≥ 3.6.
@@ -23,12 +23,12 @@ Requires Flutter ≥ 3.27 / Dart ≥ 3.6.
 ## Setup
 
 ```dart
-import 'package:app_analytics/app_analytics.dart';
+import 'package:pixelfree/pixelfree.dart';
 import 'package:flutter/material.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await AppAnalytics.setup(const AnalyticsConfig(
+  await Pixelfree.setup(const AnalyticsConfig(
     projectKey: 'pk_live_abc123',
     endpoint: 'https://ingest.example.com',
     appVersion: '1.2.0',
@@ -50,7 +50,7 @@ Your app owns the consent UI. Call `setConsent` with the user's choice — it is
 persisted and survives restarts:
 
 ```dart
-await AppAnalytics.setConsent(const Consent(
+await Pixelfree.setConsent(const Consent(
   analytics: true,    // sessions, screens, taps (no coordinates), scrolls, custom events
   diagnostics: true,  // error_summary (error *type* name only)
   replay: false,      // tap x/y coordinates; no effect without analytics
@@ -59,7 +59,7 @@ await AppAnalytics.setConsent(const Consent(
 
 Revoking a purpose immediately stops capture **and purges unsent events** for it.
 Revoking `replay` strips coordinates from queued taps. On logout call
-`AppAnalytics.reset()` to rotate the anonymous id and start a new session.
+`Pixelfree.reset()` to rotate the anonymous id and start a new session.
 
 If you enable `replay`, show a visible recording indicator (Apple App Review
 Guideline 2.5.14).
@@ -68,7 +68,7 @@ Guideline 2.5.14).
 
 ```dart
 MaterialApp(
-  navigatorObservers: [AppAnalyticsNavigatorObserver()],
+  navigatorObservers: [PixelfreeNavigatorObserver()],
   routes: {
     'home': (_) => const HomePage(),
     'product': (_) => const ProductPage(),
@@ -83,13 +83,13 @@ MaterialApp(
   — never paths containing user or record ids. Map them yourself if needed:
 
 ```dart
-AppAnalyticsNavigatorObserver(
+PixelfreeNavigatorObserver(
   screenNameExtractor: (settings) =>
       settings.name?.startsWith('/product/') == true ? 'product' : settings.name,
 );
 ```
 
-Or report screens manually: `AppAnalytics.screen('product', layoutId: 'product_v2')`.
+Or report screens manually: `Pixelfree.screen('product', layoutId: 'product_v2')`.
 
 ## Taps
 
@@ -121,12 +121,12 @@ the deepest offset reached and the gesture duration.
 ## Custom events and errors
 
 ```dart
-AppAnalytics.track('purchase_completed', {'item_count': 2, 'currency': 'INR'});
+Pixelfree.track('purchase_completed', {'item_count': 2, 'currency': 'INR'});
 
 try {
   await api.load();
 } catch (e) {
-  AppAnalytics.captureError(e.runtimeType.toString(), handled: true);
+  Pixelfree.captureError(e.runtimeType.toString(), handled: true);
 }
 ```
 
@@ -136,7 +136,7 @@ values string (≤ 128 chars) / number / bool / null, no nesting. Invalid events
 
 Uncaught errors (`FlutterError.onError`, `PlatformDispatcher.onError`) are
 reported automatically with the error's `runtimeType` name only — existing
-handlers are chained. Disable with `AppAnalytics.setup(config, captureErrors: false)`.
+handlers are chained. Disable with `Pixelfree.setup(config, captureErrors: false)`.
 Note: in obfuscated release builds the type name is obfuscated.
 
 ## What is collected
@@ -158,7 +158,7 @@ Note: in obfuscated release builds the type name is obfuscated.
   (app invisible / visible). Backgrounding flushes the queue.
 - A new session starts after ≥ 30 min in background (`sessionTimeoutMs`).
 - Flushes at 20 queued events (`flushAt`), every 15 s (`flushIntervalMs`), on
-  background, or via `AppAnalytics.flush()`.
+  background, or via `Pixelfree.flush()`.
 - Failed sends are retried with the same `batch_id` (exponential backoff with
   jitter, 1 s … 5 min); `429 Retry-After` is honoured; a `401` pauses sending.
 - Android `os_version` is not auto-detected (Dart only exposes the kernel
@@ -173,7 +173,7 @@ flutter test
 
 `test/conformance_test.dart` runs every scenario in
 `protocol/fixtures/conformance/scenarios.v1.json` against the pure-Dart core
-(`package:app_analytics/app_analytics_core.dart`, no Flutter imports).
+(`package:pixelfree/pixelfree_core.dart`, no Flutter imports).
 
 ## License
 

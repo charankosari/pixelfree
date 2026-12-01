@@ -5,7 +5,7 @@ mod common;
 
 use std::path::PathBuf;
 
-use app_analytics_server::validation::BatchValidator;
+use pixelfree_server::validation::BatchValidator;
 use common::*;
 use serde_json::Value;
 

@@ -1,30 +1,34 @@
-import { createContext, forwardRef, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  forwardRef,
+  type ComponentRef,
+  type ForwardRefExoticComponent,
+  type RefAttributes, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Pressable,
   type GestureResponderEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type PressableProps,
-  type View,
 } from 'react-native';
-import type { Consent } from '@app-analytics/core';
-import { AppAnalytics, type ReactNativeAnalyticsConfig } from './client';
+import type { Consent } from '@pixelfree/core';
+import { Pixelfree, type ReactNativeAnalyticsConfig } from './client';
 
-const Ctx = createContext<AppAnalytics | null>(null);
+const Ctx = createContext<Pixelfree | null>(null);
 
 export interface AnalyticsProviderProps {
   /** Read once on mount. */
   config?: ReactNativeAnalyticsConfig;
   /** Or pass a client you created yourself (e.g. to use it outside React). */
-  client?: AppAnalytics;
+  client?: Pixelfree;
   children?: ReactNode;
 }
 
 export function AnalyticsProvider({ config, client, children }: AnalyticsProviderProps) {
-  const [instance] = useState<AppAnalytics>(() => {
+  const [instance] = useState<Pixelfree>(() => {
     if (client) return client;
     if (!config) throw new Error('AnalyticsProvider needs `config` or `client`');
-    return new AppAnalytics(config);
+    return new Pixelfree(config);
   });
   useEffect(() => {
     // Only destroy instances we created.
@@ -33,7 +37,7 @@ export function AnalyticsProvider({ config, client, children }: AnalyticsProvide
   return <Ctx.Provider value={instance}>{children}</Ctx.Provider>;
 }
 
-export function useAnalytics(): AppAnalytics {
+export function useAnalytics(): Pixelfree {
   const a = useContext(Ctx);
   if (!a) throw new Error('useAnalytics must be used inside <AnalyticsProvider>');
   return a;
@@ -108,7 +112,12 @@ export interface TrackedPressableProps extends PressableProps {
 }
 
 /** Drop-in `Pressable` that records a `tap` before calling your `onPress`. Behaviour is otherwise unchanged. */
-export const TrackedPressable = forwardRef<View, TrackedPressableProps>(function TrackedPressable(
+export type TrackedPressableRef = ComponentRef<typeof Pressable>;
+
+export const TrackedPressable: ForwardRefExoticComponent<TrackedPressableProps & RefAttributes<TrackedPressableRef>> = forwardRef<
+  TrackedPressableRef,
+  TrackedPressableProps
+>(function TrackedPressable(
   { analyticsId, onPress, ...rest },
   ref,
 ) {

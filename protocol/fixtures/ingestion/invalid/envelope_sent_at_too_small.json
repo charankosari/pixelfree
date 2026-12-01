@@ -9,7 +9,7 @@
     "batch_id": "0b8a4a6e-0000-4000-8000-000000000001",
     "sent_at": 1499999999999,
     "sdk": {
-      "name": "app-analytics-react-native",
+      "name": "pixelfree-react-native",
       "version": "0.1.0"
     },
     "app": {

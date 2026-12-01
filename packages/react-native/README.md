@@ -1,4 +1,4 @@
-# @app-analytics/react-native
+# @pixelfree/react-native
 
 Privacy-first, **screenshot-free** analytics for React Native and Expo. The SDK records
 navigation, taps and scrolls as small semantic events. It never captures screenshots,
@@ -7,7 +7,7 @@ video, audio or typed text.
 ## Install
 
 ```bash
-npm install @app-analytics/react-native @react-native-async-storage/async-storage
+npm install @pixelfree/react-native @react-native-async-storage/async-storage
 # Expo: npx expo install @react-native-async-storage/async-storage
 ```
 
@@ -16,7 +16,7 @@ The SDK is pure JS and works in Expo Go.
 ## Setup
 
 ```tsx
-import { AnalyticsProvider } from '@app-analytics/react-native';
+import { AnalyticsProvider } from '@pixelfree/react-native';
 
 export default function App() {
   return (

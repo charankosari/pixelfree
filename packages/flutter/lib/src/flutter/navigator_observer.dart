@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../core/analytics_core.dart';
-import 'app_analytics.dart';
+import 'pixelfree.dart';
 
 /// Maps a route to a stable screen id, or null to skip it.
 typedef ScreenNameExtractor = String? Function(RouteSettings settings);
@@ -21,10 +21,10 @@ typedef ScreenNameExtractor = String? Function(RouteSettings settings);
 /// [screenNameExtractor] if your router produces those.
 ///
 /// ```dart
-/// MaterialApp(navigatorObservers: [AppAnalyticsNavigatorObserver()]);
+/// MaterialApp(navigatorObservers: [PixelfreeNavigatorObserver()]);
 /// ```
-class AppAnalyticsNavigatorObserver extends NavigatorObserver {
-  AppAnalyticsNavigatorObserver({
+class PixelfreeNavigatorObserver extends NavigatorObserver {
+  PixelfreeNavigatorObserver({
     this.screenNameExtractor,
     this.trackPopupRoutes = false,
     AnalyticsCore? core,
@@ -34,7 +34,7 @@ class AppAnalyticsNavigatorObserver extends NavigatorObserver {
   final bool trackPopupRoutes;
   final AnalyticsCore? _core;
 
-  AnalyticsCore? get _target => _core ?? AppAnalytics.core;
+  AnalyticsCore? get _target => _core ?? Pixelfree.core;
 
   bool _isTracked(Route<dynamic>? route) {
     if (route == null) return false;

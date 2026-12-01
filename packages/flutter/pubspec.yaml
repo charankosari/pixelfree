@@ -1,4 +1,4 @@
-name: app_analytics
+name: pixelfree
 description: >-
   Privacy-first, screenshot-free mobile analytics SDK for Flutter. Consent-gated
   sessions, screen views, taps, scroll summaries, custom events and error

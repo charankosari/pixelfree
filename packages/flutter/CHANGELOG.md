@@ -7,7 +7,7 @@
     sessions, local schema validation, bounded queue, batching that never mixes
     `anon_id`s, retries with stable `batch_id`, exponential backoff + jitter,
     400/401/413/429 handling, consent-revoke purging.
-  - Flutter bindings: `AppAnalytics` facade, `AppAnalyticsNavigatorObserver`,
+  - Flutter bindings: `Pixelfree` facade, `PixelfreeNavigatorObserver`,
     `AnalyticsTap`, `AnalyticsScrollTracker`, lifecycle via
     `AppLifecycleListener`, error-kind capture via `FlutterError.onError` and
     `PlatformDispatcher.onError`.
