@@ -158,6 +158,14 @@ struct RawSessionEvent {
     props: String,
     error_type: String,
     handled: Option<bool>,
+    layout: String,
+}
+
+fn layout_part(layout: &str, key: &str) -> Option<serde_json::Value> {
+    if layout.is_empty() {
+        return None;
+    }
+    serde_json::from_str::<serde_json::Value>(layout).ok()?.get(key).cloned()
 }
 
 fn opt(s: String) -> Option<String> {
@@ -261,7 +269,7 @@ impl AnalyticsStore for ClickHouse {
                         toUnixTimestamp64Milli(client_ts) AS cts,
                         toUnixTimestamp64Milli(server_ts) AS sts,
                         screen_id, prev_screen_id, layout_id, sensitive, target_id, x, y,
-                        max_offset_y, duration_ms, foreground_ms, name, props, error_type, handled
+                        max_offset_y, duration_ms, foreground_ms, name, props, error_type, handled, layout
                  FROM events FINAL
                  WHERE project_id = {project_id:UUID} AND session_id = {session_id:UUID}
                  ORDER BY seq, cts, id
@@ -296,6 +304,8 @@ impl AnalyticsStore for ClickHouse {
                 },
                 error_type: opt(r.error_type),
                 handled: r.handled,
+                viewport: layout_part(&r.layout, "viewport"),
+                nodes: layout_part(&r.layout, "nodes"),
             })
             .collect())
     }

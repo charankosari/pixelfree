@@ -7,7 +7,9 @@ import {
   type Batch,
   type Consent,
   type CoreDeps,
+  type LayoutNode,
   type Props,
+  type Viewport,
   type Purpose,
   type SdkStats,
   type Timers,
@@ -90,6 +92,9 @@ export class AnalyticsCore {
   private currentScreen: string | null = null;
   private currentLayout: string | undefined;
   private lastEmittedScreen: string | null = null;
+  /** Last keyframe signature per screen, valid only within `layoutSession`. */
+  private lastKeyframe = new Map<string, string>();
+  private layoutSession: string | null = null;
   private fgAnchor: number;
   private backgroundAt: number | null = null;
 
@@ -271,6 +276,35 @@ export class AnalyticsCore {
     });
   }
 
+  /**
+   * Wireframe snapshot of developer-registered components on the current screen
+   * (protocol §4b). Needs analytics + replay consent; never on sensitive screens.
+   */
+  layout(viewport: Viewport, nodes: LayoutNode[]): void {
+    this.safe(() => {
+      if (!(this.consent.analytics && this.consent.replay) || this.onSensitiveScreen() || !this.currentScreen) return;
+      if (!Array.isArray(nodes) || typeof viewport !== 'object' || viewport === null) {
+        this.dropInvalid('layout_keyframe', 'shape');
+        return;
+      }
+      const r = (v: unknown, n: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 10 ** n) / 10 ** n : v);
+      const vp = { w: r(viewport.w, 1), h: r(viewport.h, 1) } as Viewport;
+      const ns = nodes.map((n) => ({ id: n?.id, kind: n?.kind, x: r(n?.x, 4), y: r(n?.y, 4), w: r(n?.w, 4), h: r(n?.h, 4) })) as LayoutNode[];
+      const screen = this.currentScreen;
+      const sig = JSON.stringify([vp, ns]);
+      const sessionId = this.session?.id ?? null;
+      if (sessionId !== null && sessionId === this.layoutSession && this.lastKeyframe.get(screen) === sig) return;
+      const ok = this.emit({ type: 'layout_keyframe', screen_id: screen, viewport: vp, nodes: ns }, 'replay');
+      if (ok) {
+        if (this.layoutSession !== this.session?.id) {
+          this.lastKeyframe.clear();
+          this.layoutSession = this.session?.id ?? null;
+        }
+        this.lastKeyframe.set(screen, sig);
+      }
+    });
+  }
+
   /** Diagnostics: only the error kind (e.g. `TypeError`) — never messages or stacks. */
   captureError(errorType: string, handled: boolean): void {
     this.safe(() => {
@@ -373,6 +407,7 @@ export class AnalyticsCore {
     const prevReplay = prev.analytics && prev.replay;
     const nowReplay = next.analytics && next.replay;
     if (prevReplay && !nowReplay) {
+      this.purge(['replay']);
       for (const { event } of this.queue) {
         delete event.x;
         delete event.y;
@@ -426,7 +461,13 @@ export class AnalyticsCore {
 
   private emit(input: EventInput, purpose: Purpose, noScreen = false): boolean {
     if (this.disposed || !this.initialized) return false;
-    if (purpose === 'diagnostics' ? !this.consent.diagnostics : !this.consent.analytics) return false;
+    const allowed =
+      purpose === 'diagnostics'
+        ? this.consent.diagnostics
+        : purpose === 'replay'
+          ? this.consent.analytics && this.consent.replay
+          : this.consent.analytics;
+    if (!allowed) return false;
     if (!this.anonId) return false;
     if (!this.session) this.session = { id: this.uuid(), seq: 0 };
 

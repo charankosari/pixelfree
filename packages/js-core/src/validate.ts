@@ -2,7 +2,10 @@
  * Local validation mirroring protocol/schema/batch.v1.schema.json.
  * Invalid events are dropped entirely, never truncated (protocol §5b).
  */
-import type { AnalyticsEvent, Props } from './types';
+import type { AnalyticsEvent, LayoutNode, Props, Viewport } from './types';
+
+export const LAYOUT_KINDS = new Set(['button', 'text', 'image', 'input', 'list', 'card', 'container', 'other']);
+export const MAX_LAYOUT_NODES = 200;
 
 export const IDENT_RE = /^[A-Za-z0-9_.:/-]{1,128}$/;
 export const EVENT_NAME_RE = /^[a-z][a-z0-9_]{0,63}$/;
@@ -39,6 +42,27 @@ export function validateProps(props: unknown): props is Props {
   return true;
 }
 
+const inRange = (v: unknown, lo: number, hi: number): boolean => isFiniteNumber(v) && v >= lo && v <= hi;
+
+export function validateViewport(v: unknown): v is Viewport {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
+  const o = v as Record<string, unknown>;
+  if (Object.keys(o).some((k) => k !== 'w' && k !== 'h')) return false;
+  return isFiniteNumber(o.w) && o.w > 0 && o.w <= 10000 && isFiniteNumber(o.h) && o.h > 0 && o.h <= 10000;
+}
+
+export function validateNodes(nodes: unknown): nodes is LayoutNode[] {
+  if (!Array.isArray(nodes) || nodes.length < 1 || nodes.length > MAX_LAYOUT_NODES) return false;
+  for (const n of nodes) {
+    if (typeof n !== 'object' || n === null) return false;
+    const o = n as Record<string, unknown>;
+    if (Object.keys(o).some((k) => !['id', 'kind', 'x', 'y', 'w', 'h'].includes(k))) return false;
+    if (!isIdent(o.id) || typeof o.kind !== 'string' || !LAYOUT_KINDS.has(o.kind)) return false;
+    if (!inRange(o.x, -10, 10) || !inRange(o.y, -10, 10) || !inRange(o.w, 0, 10) || !inRange(o.h, 0, 10)) return false;
+  }
+  return true;
+}
+
 /** Returns null when valid, otherwise a short reason. */
 export function validateEvent(e: AnalyticsEvent): string | null {
   if (!UUID_RE.test(e.id)) return 'id';
@@ -56,6 +80,8 @@ export function validateEvent(e: AnalyticsEvent): string | null {
   if (e.name !== undefined && !isEventName(e.name)) return 'name';
   if (e.props !== undefined && !validateProps(e.props)) return 'props';
   if (e.sensitive !== undefined && typeof e.sensitive !== 'boolean') return 'sensitive';
+  if (e.viewport !== undefined && !validateViewport(e.viewport)) return 'viewport';
+  if (e.nodes !== undefined && !validateNodes(e.nodes)) return 'nodes';
 
   switch (e.type) {
     case 'screen_view':
@@ -75,6 +101,10 @@ export function validateEvent(e: AnalyticsEvent): string | null {
       break;
     case 'app_background':
       if (e.foreground_ms === undefined) return 'foreground_ms_required';
+      break;
+    case 'layout_keyframe':
+      if (e.screen_id === undefined || e.viewport === undefined || e.nodes === undefined) return 'layout_fields_required';
+      if (e.purpose !== 'replay') return 'purpose';
       break;
     case 'session_start':
     case 'app_foreground':

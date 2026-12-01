@@ -84,6 +84,8 @@ pub struct EventRow {
     pub foreground_ms: Option<u64>,
     pub name: String,
     pub props: String,
+    /// `layout_keyframe` only: JSON text `{"viewport":{..},"nodes":[..]}` (`''` otherwise).
+    pub layout: String,
     pub error_type: String,
     pub handled: Option<bool>,
     /// Event `ts` as reported by the device.
@@ -110,6 +112,12 @@ impl EventRow {
         let server_ts = skew_corrected(client_ts, env.sent_at, received_at);
         let props = match event.get("props") {
             Some(p @ Value::Object(_)) => p.to_string(),
+            _ => String::new(),
+        };
+        let layout = match (event.get("viewport"), event.get("nodes")) {
+            (Some(v @ Value::Object(_)), Some(n @ Value::Array(_))) => {
+                serde_json::json!({ "viewport": v, "nodes": n }).to_string()
+            }
             _ => String::new(),
         };
         Self {
@@ -142,6 +150,7 @@ impl EventRow {
             foreground_ms: uint(event.get("foreground_ms")),
             name: s(event.get("name")),
             props,
+            layout,
             error_type: s(event.get("error_type")),
             handled: event.get("handled").and_then(Value::as_bool),
             client_ts: fmt_ts(client_ts),

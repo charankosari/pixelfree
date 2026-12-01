@@ -22,7 +22,25 @@ export type EventType =
   | 'tap'
   | 'scroll_summary'
   | 'custom'
-  | 'error_summary';
+  | 'error_summary'
+  | 'layout_keyframe';
+
+export type LayoutKind = 'button' | 'text' | 'image' | 'input' | 'list' | 'card' | 'container' | 'other';
+
+/** One developer-registered component, normalized by the viewport (protocol §4b). */
+export interface LayoutNode {
+  id: string;
+  kind: LayoutKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface Viewport {
+  w: number;
+  h: number;
+}
 
 export type PropValue = string | number | boolean | null;
 export type Props = Record<string, PropValue>;
@@ -48,6 +66,8 @@ export interface AnalyticsEvent {
   props?: Props;
   error_type?: string;
   handled?: boolean;
+  viewport?: Viewport;
+  nodes?: LayoutNode[];
 }
 
 export type Platform = 'android' | 'ios' | 'web' | 'other';

@@ -115,6 +115,9 @@ async function run(s: Scenario) {
       case 'reset':
         core.reset();
         break;
+      case 'layout':
+        core.layout(st.viewport as never, st.nodes as never);
+        break;
       case 'restart':
         // Process death: no flush, no persist-on-exit; only what is already in storage survives.
         await core.idle();

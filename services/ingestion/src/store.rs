@@ -109,6 +109,11 @@ pub struct SessionEvent {
     pub props: Option<serde_json::Value>,
     pub error_type: Option<String>,
     pub handled: Option<bool>,
+    /// `layout_keyframe` only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewport: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nodes: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

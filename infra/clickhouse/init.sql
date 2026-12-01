@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS pixelfree.events
     props             String,
     error_type        LowCardinality(String),
     handled           Nullable(Bool),
+    layout            String DEFAULT '',          -- layout_keyframe: {"viewport":..,"nodes":[..]} JSON text
 
     -- time
     client_ts         DateTime64(3, 'UTC'),   -- event ts, device clock
