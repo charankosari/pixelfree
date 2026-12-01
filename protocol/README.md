@@ -89,9 +89,42 @@ Custom event names: `^[a-z][a-z0-9_]{0,63}$`.
 | `scroll_summary` | analytics | `target_id`, `max_offset_y` (logical px), `duration_ms` |
 | `custom` | analytics | `name` (required), `props?` |
 | `error_summary` | diagnostics | `error_type` (class/kind name, ≤128 chars), `handled` (bool). **No messages or stack traces in v1.** |
+| `layout_keyframe` | **replay** | `screen_id` (required), `viewport` `{w, h}` (logical px, required), `nodes` (required, 1–200) — see §4b |
 
 `props`: object, ≤ 20 keys, keys match `^[a-z][a-z0-9_]{0,39}$`,
 values are `string` (≤ 128 chars), `number`, `boolean` or `null`. No nested objects.
+
+### 4b. Layout keyframes (semantic replay)
+
+A snapshot of where the **developer-registered** components of the current screen are,
+so the dashboard can draw a faithful wireframe. Never text, labels, images or pixels.
+
+```json
+{ "type": "layout_keyframe", "purpose": "replay", "screen_id": "product",
+  "viewport": { "w": 411.4, "h": 914.3 },
+  "nodes": [ { "id": "add_to_cart", "kind": "button", "x": 0.0389, "y": 0.6563, "w": 0.9222, "h": 0.0394 } ] }
+```
+
+| Node field | Rule |
+|---|---|
+| `id` | identifier (`^[A-Za-z0-9_.:/-]{1,128}$`) — the same id used for taps, so taps light up the right box |
+| `kind` | `button` \| `text` \| `image` \| `input` \| `list` \| `card` \| `container` \| `other` |
+| `x`, `y` | top-left in window coordinates, **normalized by the viewport** (x / w, y / h), range −10..10 (off-screen allowed) |
+| `w`, `h` | size normalized the same way, range 0..10 |
+
+Client rules (all SDKs, verified by conformance):
+1. Captured only with `analytics` **and** `replay` consent; never on sensitive screens.
+2. Attached to the current screen; dropped if no screen is known.
+3. Node coordinates are **rounded to 4 decimal places** and `viewport.w`/`h` to **1 decimal
+   place** by the SDK before validation and dedupe (rounding: `round(v * 10^n) / 10^n`).
+4. A keyframe whose `viewport` and `nodes` are identical to the previous keyframe
+   emitted for the **same screen in the same session** is skipped (dedupe).
+5. An invalid keyframe (bad id/kind, > 200 nodes, out-of-range numbers, empty nodes) is
+   dropped entirely.
+6. Revoking `replay` purges queued `layout_keyframe` events (purpose `replay`).
+
+Platform bindings decide *when* to capture (screen shown, layout changed, scroll ended);
+the core only enforces the rules above.
 
 Unknown `type` values MUST be rejected per event by the server (other events
 in the batch are still accepted), so new event types require a protocol minor bump.

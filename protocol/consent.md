@@ -7,7 +7,7 @@ host app calls `setConsent`).
 |---|---|
 | `analytics` | lifecycle, sessions, screen views, taps (without coordinates), scrolls, custom events |
 | `diagnostics` | `error_summary` (later: performance, crashes) |
-| `replay` | tap coordinates (`x`,`y`), layout events (later). **Has no effect unless `analytics` is also granted.** |
+| `replay` | tap coordinates (`x`,`y`) and `layout_keyframe` events. **Has no effect unless `analytics` is also granted.** |
 
 Granting `analytics` never implies `replay`. Remote config may *reduce* collection but
 can never grant a purpose.
@@ -22,7 +22,7 @@ setConsent({analytics, diagnostics, replay})
 |---|---|
 | none → any granted | Create `anon_id` if absent. If `analytics` is granted, start a new session **immediately**: emit `session_start`, then a `screen_view` for the current screen if one is known. |
 | purpose X granted → revoked | Immediately stop capturing X. **Purge** all queued (unsent) events whose purpose is X. |
-| `replay` revoked, `analytics` kept | Stop attaching `x`/`y`; strip `x`/`y` from queued tap events. |
+| `replay` revoked, `analytics` kept | Stop attaching `x`/`y`; strip `x`/`y` from queued tap events; **purge** queued `replay`-purpose events (`layout_keyframe`). |
 | `analytics` revoked | Purge all queued analytics + replay events, end the session locally (no event sent). Next grant starts a fresh session. |
 | all revoked | As above for every purpose; additionally stop the flush timer. `anon_id` is kept unless `reset()` is called. |
 | any → re-granted | Behaves like a first grant for that purpose (new session if analytics). |

@@ -26,6 +26,7 @@
    | `network` | `mode`: `ok` \| `fail` | mock transport answers 202 / 503 from now on |
    | `flush` | — | `flush()` and await it |
    | `reset` | — | `reset()` |
+   | `layout` | `viewport` `{w,h}`, `nodes` (array of `{id, kind, x, y, w, h}`) | `layout(viewport, nodes)` — keyframe for the current screen |
    | `restart` | — | simulate process death: wait for idle, drop the instance **without** flushing, then create a new instance with the **same storage**, same config and the same fake clock, and `await init()` |
 
    After **every** step the runner waits until any send **and any storage write**
