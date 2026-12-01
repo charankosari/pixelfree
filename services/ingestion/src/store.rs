@@ -114,6 +114,23 @@ pub struct SessionEvent {
     pub viewport: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nodes: Option<serde_json::Value>,
+    /// request_summary / startup_summary / frame_summary only (protocol section 4d).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_class: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frames: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slow_frames: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frozen_frames: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

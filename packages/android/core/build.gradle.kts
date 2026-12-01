@@ -29,6 +29,10 @@ tasks.test {
     useJUnitPlatform()
     maxHeapSize = "512m"
     systemProperty("pixelfree.protocolDir", rootProject.file("../../protocol").absolutePath)
+    // Opt-in live server test: ./gradlew :core:test -Dpixelfree.liveEndpoint=http://localhost:8090
+    listOf("pixelfree.liveEndpoint", "pixelfree.liveAdminToken", "pixelfree.liveProjectId", "pixelfree.liveProjectKey")
+        .forEach { key -> System.getProperty(key)?.let { systemProperty(key, it) } }
+    if (System.getProperty("pixelfree.liveEndpoint") != null) outputs.upToDateWhen { false }
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

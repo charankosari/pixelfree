@@ -173,6 +173,14 @@ struct RawSessionEvent {
     error_type: String,
     handled: Option<bool>,
     layout: String,
+    method: String,
+    host: String,
+    route: String,
+    status_class: Option<u8>,
+    start_kind: String,
+    frames: Option<u32>,
+    slow_frames: Option<u32>,
+    frozen_frames: Option<u32>,
 }
 
 fn layout_part(layout: &str, key: &str) -> Option<serde_json::Value> {
@@ -286,7 +294,8 @@ impl AnalyticsStore for ClickHouse {
                         toUnixTimestamp64Milli(client_ts) AS cts,
                         toUnixTimestamp64Milli(server_ts) AS sts,
                         screen_id, prev_screen_id, layout_id, sensitive, target_id, x, y,
-                        max_offset_y, duration_ms, foreground_ms, name, props, error_type, handled, layout
+                        max_offset_y, duration_ms, foreground_ms, name, props, error_type, handled, layout,
+                        method, host, route, status_class, start_kind, frames, slow_frames, frozen_frames
                  FROM events FINAL
                  WHERE project_id = {project_id:UUID} AND session_id = {session_id:UUID}
                  ORDER BY seq, cts, id
@@ -323,6 +332,14 @@ impl AnalyticsStore for ClickHouse {
                 handled: r.handled,
                 viewport: layout_part(&r.layout, "viewport"),
                 nodes: layout_part(&r.layout, "nodes"),
+                method: opt(r.method),
+                host: opt(r.host),
+                route: opt(r.route),
+                status_class: r.status_class,
+                start_kind: opt(r.start_kind),
+                frames: r.frames,
+                slow_frames: r.slow_frames,
+                frozen_frames: r.frozen_frames,
             })
             .collect())
     }

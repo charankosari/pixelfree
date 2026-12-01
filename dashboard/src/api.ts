@@ -72,6 +72,15 @@ export interface SessionEvent {
   /** layout_keyframe only */
   viewport?: { w: number; h: number } | null;
   nodes?: LayoutNode[] | null;
+  /** request / startup / frame summaries only */
+  method?: string;
+  host?: string;
+  route?: string;
+  status_class?: number;
+  start_kind?: string;
+  frames?: number;
+  slow_frames?: number;
+  frozen_frames?: number;
 }
 
 export type LayoutKind = 'button' | 'text' | 'image' | 'input' | 'list' | 'card' | 'container' | 'other';

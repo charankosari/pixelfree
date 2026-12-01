@@ -79,6 +79,12 @@ export class Pixelfree {
   /** screenId → nodeId → registered component (LayoutScope / TrackedView / TrackedPressable). */
   private layoutRegistry = new Map<string, Map<string, { kind: LayoutKind; ref: { current: unknown } }>>();
   private captureTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * Last measured boxes (page coordinates) of the registered components, per screen.
+   * Local only — used to resolve auto-captured taps instantly; sent only as layout
+   * keyframes with replay consent.
+   */
+  private boxCache = new Map<string, { id: string; x: number; y: number; w: number; h: number }[]>();
   private capturing = false;
   /** Time of the last press-in on an explicitly tracked component. */
   private lastExplicitPressIn = 0;
@@ -119,6 +125,7 @@ export class Pixelfree {
 
   setConsent(consent: Consent): void {
     this.core.setConsent(consent);
+    this.requestLayoutCapture();
     this.maybeSendStartup();
   }
 
@@ -203,7 +210,7 @@ export class Pixelfree {
     if (this.core.getCurrentScreen() !== t.screen) return;
     let target: string | null = null;
     let bestArea = Infinity;
-    for (const b of t.boxes ?? []) {
+    for (const b of t.boxes ?? (t.screen ? this.boxCache.get(t.screen) : undefined) ?? []) {
       const area = b.w * b.h;
       if (pageX >= b.x && pageX <= b.x + b.w && pageY >= b.y && pageY <= b.y + b.h && area < bestArea) {
         target = b.id;
@@ -241,10 +248,14 @@ export class Pixelfree {
     };
   }
 
-  /** Debounced (300 ms) keyframe capture of the current screen. Cheap no-op without replay consent. */
+  /**
+   * Debounced (300 ms) measurement of the current screen's registered components. Refreshes
+   * the local box cache used by auto-captured taps (analytics consent) and, with replay
+   * consent, emits a layout keyframe. No-op without analytics consent.
+   */
   requestLayoutCapture(delayMs = 300): void {
     const c = this.core.getConsent();
-    if (!(c.analytics && c.replay)) return;
+    if (!c.analytics) return;
     if (this.captureTimer) clearTimeout(this.captureTimer);
     this.captureTimer = setTimeout(() => {
       this.captureTimer = null;
@@ -260,7 +271,7 @@ export class Pixelfree {
     const screen = this.core.getCurrentScreen();
     const registered = screen ? this.layoutRegistry.get(screen) : undefined;
     const c = this.core.getConsent();
-    if (!registered || registered.size === 0 || !(c.analytics && c.replay)) return;
+    if (!screen || !registered || registered.size === 0 || !c.analytics) return;
     this.capturing = true;
     try {
       const { width, height } = Dimensions.get('window');
@@ -270,11 +281,15 @@ export class Pixelfree {
       // The user may have navigated while measuring; only commit for the same screen.
       if (this.core.getCurrentScreen() !== screen) return;
       const nodes: LayoutNode[] = [];
+      const boxes: { id: string; x: number; y: number; w: number; h: number }[] = [];
       for (const { id, kind, r } of measured) {
         if (!r || r.w <= 0 || r.h <= 0) continue;
+        boxes.push({ id, ...r });
         nodes.push({ id, kind, x: r.x / width, y: r.y / height, w: r.w / width, h: r.h / height });
       }
-      if (nodes.length > 0) this.core.layout({ w: width, h: height }, nodes.slice(0, 200));
+      this.boxCache.set(screen, boxes);
+      const now = this.core.getConsent();
+      if (nodes.length > 0 && now.analytics && now.replay) this.core.layout({ w: width, h: height }, nodes.slice(0, 200));
     } catch {
       // never interfere with the host app
     } finally {

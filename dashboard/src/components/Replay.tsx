@@ -209,6 +209,10 @@ function blocksFor(screen: string): number[] {
 function typeBadge(e: SessionEvent) {
   if (e.type === 'error_summary') return <span className="badge crit">error</span>;
   if (e.type === 'layout_keyframe') return <span className="badge">layout</span>;
+  if (e.type === 'request_summary')
+    return <span className={`badge${e.status_class === 0 || e.status_class === 5 ? ' crit' : ''}`}>request</span>;
+  if (e.type === 'startup_summary') return <span className="badge">startup</span>;
+  if (e.type === 'frame_summary') return <span className={`badge${(e.frozen_frames ?? 0) > 0 ? ' warn' : ''}`}>frames</span>;
   if (e.type === 'app_background' || e.type === 'app_foreground') return <span className="badge">{e.type.replace('app_', '')}</span>;
   return <span className="badge">{e.type.replace('_summary', '').replace('_', ' ')}</span>;
 }
@@ -229,6 +233,12 @@ function describe(e: SessionEvent): string {
       return `after ${fmtDuration(e.foreground_ms)} in foreground`;
     case 'layout_keyframe':
       return `${e.screen_id}: ${e.nodes?.length ?? 0} components`;
+    case 'request_summary':
+      return `${e.method ?? ''} ${e.host ?? ''}${e.route ?? ''} → ${e.status_class ? `${e.status_class}xx` : 'network error'} in ${fmtDuration(e.duration_ms)}`;
+    case 'startup_summary':
+      return `${e.start_kind ?? ''} start in ${fmtDuration(e.duration_ms)}`;
+    case 'frame_summary':
+      return `${e.frames ?? 0} frames, ${e.slow_frames ?? 0} slow, ${e.frozen_frames ?? 0} frozen`;
     default:
       return e.screen_id ?? '';
   }

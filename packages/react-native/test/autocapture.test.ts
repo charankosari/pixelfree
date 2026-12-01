@@ -69,6 +69,23 @@ describe('auto-captured taps (protocol §4c)', () => {
     expect((await taps()).map((t) => t.target_id)).toEqual(['wishlist', 'product_card_1']);
   });
 
+  it('resolves from the cached boxes when touch-time measurement is too slow (real devices)', async () => {
+    const { pf, taps } = await setup();
+    let slow = false;
+    const wishlist = {
+      // Like a busy bridge on a device: once "slow", measure never answers before release.
+      measure: (cb: (...a: number[]) => void) => {
+        if (!slow) cb(0, 0, 368, 40, 16, 600);
+      },
+    };
+    pf.registerLayoutNode('home', 'wishlist', 'button', { current: wishlist });
+    await new Promise((r) => setTimeout(r, 350)); // debounced background measurement fills the cache
+    slow = true;
+    pf.onRootTouchStart(200, 620, 1);
+    pf.onRootTouchEnd(200, 620);
+    expect((await taps()).map((t) => t.target_id)).toEqual(['wishlist']);
+  });
+
   it('ignores drags, long presses and multi-touch', async () => {
     const { pf, taps } = await setup();
     pf.onRootTouchStart(100, 100, 1);

@@ -104,7 +104,8 @@ class PersistenceTest {
 
     @Test
     fun `ordinary enqueues are persisted with a debounce, background immediately`() {
-        val r = Rig()
+        // Offline: backgrounding also triggers a flush, which must not empty the queue here.
+        val r = Rig(okWhen = { false })
         r.core.init()
         r.core.setConsent(Consent(analytics = true))
         r.idle()
