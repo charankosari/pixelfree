@@ -54,7 +54,6 @@ function Root() {
   return (
     <NavigationContainer ref={navigationRef} {...tracking}>
       <StatusBar style="auto" />
-      <ReplayIndicator />
       <Stack.Navigator>
         <Stack.Screen name="home" component={Home} options={{ title: 'Pixelfree Shop' }} />
         <Stack.Screen name="product" component={Product} options={{ title: 'Product' }} />
@@ -64,6 +63,8 @@ function Root() {
         <Stack.Screen name="order_confirmed" component={Confirmed} options={{ title: 'Done', headerBackVisible: false }} />
       </Stack.Navigator>
       <ConsentBanner />
+      {/* Rendered after the navigator: native screens would otherwise cover it on Android. */}
+      <ReplayIndicator />
     </NavigationContainer>
   );
 }
@@ -235,6 +236,6 @@ const styles = StyleSheet.create({
   footerText: { color: '#374151', fontSize: 12 },
   link: { padding: 4 },
   linkText: { color: '#2f5fd0', fontWeight: '600' },
-  indicator: { position: 'absolute', top: 48, right: 12, zIndex: 10, backgroundColor: '#e0569b', borderRadius: 99, paddingHorizontal: 10, paddingVertical: 4 },
+  indicator: { position: 'absolute', top: 48, right: 12, zIndex: 10, elevation: 10, backgroundColor: '#e0569b', borderRadius: 99, paddingHorizontal: 10, paddingVertical: 4 },
   indicatorText: { color: '#fff', fontSize: 12, fontWeight: '700' },
 });
