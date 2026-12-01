@@ -92,6 +92,9 @@ Future<void> _runStep(Map<String, dynamic> step, Harness h) async {
       await core.flush();
     case 'reset':
       await core.reset();
+    case 'restart':
+      await h.restart();
+      return;
     default:
       fail('unknown op "$op"');
   }

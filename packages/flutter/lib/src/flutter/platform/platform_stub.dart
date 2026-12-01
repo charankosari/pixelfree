@@ -8,6 +8,9 @@ String platformName() => 'web';
 /// avoid: it is a fingerprinting surface).
 String? osMajorVersion() => null;
 
+/// Android release major: not applicable without dart:io.
+Future<String?> androidOsMajorVersion() async => null;
+
 /// Whether this platform is a desktop OS (Windows/macOS/Linux).
 bool isDesktopOs() => false;
 

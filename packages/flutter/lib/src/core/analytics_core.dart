@@ -8,6 +8,7 @@
 // scenarios in protocol/fixtures/conformance/.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'backoff.dart';
@@ -99,11 +100,13 @@ class AnalyticsCore {
   bool _paused = false;
   Timer? _timer;
   Future<void> _persistChain = Future<void>.value();
+  Timer? _persistDebounce;
 
   // ---- health counters (never sent in v1) --------------------------------
   int _droppedInvalid = 0;
   int _droppedOverflow = 0;
   int _droppedByServer = 0;
+  int _discardedOnRestore = 0;
 
   /// Events dropped by local validation.
   int get droppedInvalid => _droppedInvalid;
@@ -125,6 +128,7 @@ class AnalyticsCore {
 
   String get _consentKey => 'pixelfree.${config.projectKey}.consent';
   String get _anonIdKey => 'pixelfree.${config.projectKey}.anon_id';
+  String get _queueKey => 'pixelfree.${config.projectKey}.queue';
 
   // ========================================================================
   // Public API — none of these may throw into host-app code.
@@ -138,9 +142,11 @@ class AnalyticsCore {
     try {
       String? storedConsent;
       String? storedAnon;
+      String? storedQueue;
       try {
         storedConsent = await _storage.get(_consentKey);
         storedAnon = await _storage.get(_anonIdKey);
+        storedQueue = await _storage.get(_queueKey);
       } catch (e) {
         _log('storage read failed: $e');
       }
@@ -155,10 +161,13 @@ class AnalyticsCore {
         if (_anonId == null && validStoredAnon != null && _consent.any) {
           _anonId = validStoredAnon;
         }
+        _restoreQueue(storedQueue);
         return;
       }
       _consent = Consent.decode(storedConsent);
       if (validStoredAnon != null) _anonId = validStoredAnon;
+      // Restore unsent events before anything new is captured.
+      _restoreQueue(storedQueue);
       if (_consent.any && _anonId == null) {
         _anonId = _ids.newId();
         _persistAnonId();
@@ -169,6 +178,7 @@ class AnalyticsCore {
       _log('init failed: $e');
     } finally {
       _initCompleted = true;
+      if (_discardedOnRestore > 0) _persistQueue(immediate: true);
     }
   }
 
@@ -185,6 +195,7 @@ class AnalyticsCore {
         _applyConsentTransition(prev, next);
       }
       _persistConsent();
+      _persistQueue(immediate: true);
       _updateTimer();
     } catch (e) {
       _log('setConsent failed: $e');
@@ -266,6 +277,7 @@ class AnalyticsCore {
           });
         }
         _scheduleDrain(explicit: false);
+        _persistQueue(immediate: true);
       });
 
   /// App is visible again.
@@ -315,6 +327,7 @@ class AnalyticsCore {
       }
       _persistAnonId();
       if (_consent.analytics) _startAnalyticsSession();
+      _persistQueue(immediate: true);
     } catch (e) {
       _log('reset failed: $e');
     }
@@ -338,10 +351,13 @@ class AnalyticsCore {
   void updateDeviceInfo(DeviceInfo info) => _deviceInfo = info;
 
   /// Stops timers; all further calls are no-ops.
+  /// Does not flush or persist: a process kill does neither.
   void dispose() {
     _disposed = true;
     _timer?.cancel();
     _timer = null;
+    _persistDebounce?.cancel();
+    _persistDebounce = null;
   }
 
   // ========================================================================
@@ -476,6 +492,7 @@ class AnalyticsCore {
       _log('queue full: dropped $dropped oldest event(s)');
     }
     if (_queue.length >= config.flushAt) _scheduleDrain(explicit: false);
+    _persistQueue(immediate: false);
     return true;
   }
 
@@ -562,8 +579,15 @@ class AnalyticsCore {
     };
   }
 
-  /// Applies the server's answer. Returns true if draining should continue.
+  /// Applies the server's answer and persists the resulting queue immediately
+  /// (a kill right after an acknowledged send must not resend it).
   bool _handleResult(PendingBatch batch, TransportResult r) {
+    final cont = _applyResult(batch, r);
+    _persistQueue(immediate: true);
+    return cont;
+  }
+
+  bool _applyResult(PendingBatch batch, TransportResult r) {
     final code = r.statusCode;
     if (code >= 200 && code < 300) {
       _queue.removeEntries(batch.entries);
@@ -646,6 +670,70 @@ class AnalyticsCore {
     _enqueueWrite(() => value == null
         ? _storage.remove(_anonIdKey)
         : _storage.set(_anonIdKey, value));
+  }
+
+  /// Saves the unsent queue: immediately for lifecycle/consent/send results,
+  /// otherwise debounced (at most 1 s) after enqueues.
+  void _persistQueue({required bool immediate}) {
+    if (_disposed || !_initCompleted) return;
+    if (!immediate) {
+      _persistDebounce ??= Timer(const Duration(milliseconds: 1000), () {
+        _persistDebounce = null;
+        _persistQueue(immediate: true);
+      });
+      return;
+    }
+    _persistDebounce?.cancel();
+    _persistDebounce = null;
+    String json;
+    try {
+      json = jsonEncode(_queue.toJson());
+    } catch (e) {
+      _log('queue serialize failed: $e');
+      return;
+    }
+    _enqueueWrite(() => _storage.set(_queueKey, json));
+  }
+
+  /// Loads the persisted queue, keeping only purposes still granted.
+  /// Discards are counted so init() can re-persist the filtered queue.
+  void _restoreQueue(String? raw) {
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map || decoded['v'] != kQueueFormat) return;
+      final list = decoded['entries'];
+      if (list is! List) return;
+      final restored = <QueuedEvent>[];
+      for (final item in list) {
+        if (item is! Map || item['e'] is! Map || item['a'] is! String) {
+          _discardedOnRestore++;
+          continue;
+        }
+        final event = Map<String, Object?>.from(item['e'] as Map);
+        final purpose = event['purpose'];
+        final allowed = purpose == 'diagnostics'
+            ? _consent.diagnostics
+            : purpose == 'replay'
+                ? _consent.effectiveReplay
+                : _consent.analytics;
+        if (!allowed || event['id'] is! String) {
+          _discardedOnRestore++;
+          continue;
+        }
+        if (!_consent.effectiveReplay) {
+          event.remove('x');
+          event.remove('y');
+        }
+        final q = QueuedEvent(event, item['a'] as String);
+        final b = item['b'];
+        if (b is String) q.batchId = b;
+        restored.add(q);
+      }
+      _droppedOverflow += _queue.restoreFront(restored, config.maxQueueSize);
+    } catch (e) {
+      _log('stored queue unreadable; discarded: $e');
+    }
   }
 
   /// Serializes writes so the last decision always wins on disk.

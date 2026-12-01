@@ -99,21 +99,34 @@ class Harness {
     FakeTransport? transport,
   })  : clock = clock ?? FakeClock(),
         transport = transport ?? FakeTransport(),
-        storage = storage ?? InMemoryStorage() {
-    core = AnalyticsCore(
-      config ?? testConfig(),
-      transport: this.transport,
-      storage: this.storage,
-      deviceInfo: kTestDevice,
-      clock: this.clock.call,
-      random: Random(42),
-    );
+        storage = storage ?? InMemoryStorage(),
+        config = config ?? testConfig() {
+    core = _build();
   }
 
   final FakeClock clock;
   final FakeTransport transport;
   final KeyValueStorage storage;
-  late final AnalyticsCore core;
+  final AnalyticsConfig config;
+  late AnalyticsCore core;
+
+  AnalyticsCore _build() => AnalyticsCore(
+        config,
+        transport: transport,
+        storage: storage,
+        deviceInfo: kTestDevice,
+        clock: clock.call,
+        random: Random(42),
+      );
+
+  /// Simulated process death: no flush, no persist-on-exit; a new instance
+  /// starts from whatever is already in [storage].
+  Future<void> restart() async {
+    await core.idle();
+    core.dispose();
+    core = _build();
+    await core.init();
+  }
 
   Future<void> start({Consent? consent}) async {
     await core.init();

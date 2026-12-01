@@ -14,10 +14,21 @@ DeviceInfo detectDeviceInfo() {
   final platform = plat.platformName();
   return DeviceInfo(
     platform: platform,
-    osVersion: plat.osMajorVersion(),
+    osVersion: plat.osMajorVersion() ?? _androidOsMajor,
     uiToolkit: 'flutter',
     formFactor: _formFactor(platform),
   );
+}
+
+String? _androidOsMajor;
+
+/// Resolves the Android release asynchronously (device_info_plus) and caches
+/// it for later [detectDeviceInfo] calls. Returns true if a value was found.
+Future<bool> loadAndroidOsVersion() async {
+  final v = await plat.androidOsMajorVersion();
+  if (v == null) return false;
+  _androidOsMajor = v;
+  return true;
 }
 
 String? _formFactor(String platform) {

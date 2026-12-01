@@ -1,9 +1,6 @@
-// In-memory bounded event queue.
-//
-// TODO(v0.2): persist the queue (bounded, size- and age-capped, in
-// platform-protected storage) so unsent events survive process death.
-// Today only consent and anon_id are persisted; queued events are lost if the
-// app is killed before they are flushed.
+// Bounded event queue. The core persists it (protocol section 7.6) through
+// [EventQueue.toJson] / [EventQueue.restoreFront] so unsent events survive
+// process death.
 
 /// One queued event plus the identity it was captured under.
 class QueuedEvent {
@@ -32,6 +29,9 @@ class PendingBatch {
   final String anonId;
   final List<QueuedEvent> entries;
 }
+
+/// Version of the persisted queue format.
+const int kQueueFormat = 1;
 
 class EventQueue {
   final List<QueuedEvent> _items = <QueuedEvent>[];
@@ -67,6 +67,31 @@ class EventQueue {
   }
 
   bool containsEntry(QueuedEvent e) => _items.any((i) => identical(i, e));
+
+  /// On-disk representation: `{v, entries: [{e, a, b?}]}`.
+  Map<String, Object?> toJson() => <String, Object?>{
+        'v': kQueueFormat,
+        'entries': _items
+            .map((q) => <String, Object?>{
+                  'e': q.event,
+                  'a': q.anonId,
+                  if (q.batchId != null) 'b': q.batchId,
+                })
+            .toList(growable: false),
+      };
+
+  /// Puts restored [entries] ahead of anything already queued, then enforces
+  /// [maxSize] (oldest dropped). Returns the number dropped by the cap.
+  int restoreFront(List<QueuedEvent> entries, int maxSize) {
+    _items.insertAll(0, entries);
+    var dropped = 0;
+    final limit = maxSize < 1 ? 1 : maxSize;
+    while (_items.length > limit) {
+      _items.removeAt(0);
+      dropped++;
+    }
+    return dropped;
+  }
 
   /// Builds the next batch from the head:
   ///  * if the head already belongs to a batch (a retry), return that batch

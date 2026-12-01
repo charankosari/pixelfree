@@ -216,9 +216,12 @@ void main() {
       expect(h2.core.consent, const Consent(analytics: true, diagnostics: true));
       expect(h2.core.anonId, anon);
       await h2.core.flush();
+      // h1 never flushed: its session_start was persisted and is delivered
+      // first, followed by the new session h2 started from the stored grant.
       final events = h2.transport.acceptedEvents;
-      expect(events.single['type'], 'session_start');
-      expect(h2.transport.accepted.single['anon_id'], anon);
+      expect(events.map((e) => e['type']), ['session_start', 'session_start']);
+      expect(events[0]['session_id'], isNot(events[1]['session_id']));
+      expect(h2.transport.accepted.every((b) => b['anon_id'] == anon), isTrue);
     });
 
     test('diagnostics revoke purges queued errors only', () async {

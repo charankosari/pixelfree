@@ -101,6 +101,10 @@ class Pixelfree {
       );
 
       if (deviceInfo == null) {
+        // Android's release needs a plugin call; refresh device info once known.
+        loadAndroidOsVersion().then((found) {
+          if (found) core.updateDeviceInfo(detectDeviceInfo());
+        }).catchError((Object _) {});
         // The view may have no size before the first frame; refresh once.
         binding.addPostFrameCallback((_) {
           try {
