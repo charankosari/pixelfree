@@ -17,7 +17,12 @@ const here = dirname(fileURLToPath(import.meta.url));
 const { AnalyticsCore, createFetchTransport } = require(resolve(here, '../../packages/js-core/dist/index.js'));
 
 const args = Object.fromEntries(
-  process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith('--') ? [...acc, [a.slice(2), all[i + 1]]] : acc), []),
+  // `--flag value`, or a bare `--flag` (e.g. `--geo`) which means "true".
+  process.argv.slice(2).reduce((acc, a, i, all) => {
+    if (!a.startsWith('--')) return acc;
+    const next = all[i + 1];
+    return [...acc, [a.slice(2), next === undefined || next.startsWith('--') ? 'true' : next]];
+  }, []),
 );
 const USERS = Number(args.users ?? 30);
 const ENDPOINT = args.endpoint ?? 'http://localhost:8080';
