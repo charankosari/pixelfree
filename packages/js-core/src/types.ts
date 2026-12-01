@@ -23,7 +23,10 @@ export type EventType =
   | 'scroll_summary'
   | 'custom'
   | 'error_summary'
-  | 'layout_keyframe';
+  | 'layout_keyframe'
+  | 'request_summary'
+  | 'startup_summary'
+  | 'frame_summary';
 
 export type LayoutKind = 'button' | 'text' | 'image' | 'input' | 'list' | 'card' | 'container' | 'other';
 
@@ -68,6 +71,14 @@ export interface AnalyticsEvent {
   handled?: boolean;
   viewport?: Viewport;
   nodes?: LayoutNode[];
+  method?: string;
+  host?: string;
+  route?: string;
+  status_class?: number;
+  start_kind?: 'cold' | 'warm';
+  frames?: number;
+  slow_frames?: number;
+  frozen_frames?: number;
 }
 
 export type Platform = 'android' | 'ios' | 'web' | 'other';
@@ -142,6 +153,11 @@ export interface AnalyticsConfig {
   maxBatchSize?: number;
   /** Background time after which a new session starts. Default 30 min. */
   sessionTimeoutMs?: number;
+  /**
+   * Hosts whose requests may be summarized (protocol §4d): exact names or `*.example.com`.
+   * Empty (default) = no network capture.
+   */
+  networkHosts?: string[];
   /** Screens where taps/scrolls are never captured. */
   sensitiveScreens?: string[];
   /** Log dropped events and transport errors to console. */

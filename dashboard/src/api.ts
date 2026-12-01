@@ -70,6 +70,46 @@ export interface ScreenStats {
   unique_sessions: number;
   avg_time_on_screen_ms?: number | null;
 }
+export interface Heatmap {
+  screen_id: string;
+  days: number;
+  grid: { cols: number; rows: number };
+  total_taps: number;
+  sessions: number;
+  min_sessions: number;
+  suppressed: boolean;
+  cells: { c: number; r: number; n: number }[];
+  targets: { target_id: string; taps: number; sessions: number }[];
+  keyframe: { viewport: { w: number; h: number }; nodes: LayoutNode[] } | null;
+}
+export interface RageTap {
+  screen_id: string;
+  target_id: string;
+  occurrences: number;
+  sessions: number;
+  example_sessions: string[];
+}
+export interface DeadTap {
+  screen_id: string;
+  target_id: string;
+  taps: number;
+  dead: number;
+  dead_ratio: number;
+  sessions: number;
+  example_sessions: string[];
+}
+export interface Issues {
+  days: number;
+  rage_taps: RageTap[];
+  dead_taps: DeadTap[];
+}
+export interface Performance {
+  days: number;
+  requests: { method: string; host: string; route: string; count: number; error_rate: number; p50_ms: number; p95_ms: number }[];
+  startup: { count: number; p50_ms: number | null; p95_ms: number | null };
+  frames: { screen_id: string; visits: number; frames: number; slow_ratio: number; frozen_frames: number }[];
+  errors: { error_type: string; count: number; sessions: number; handled_ratio: number }[];
+}
 export interface FunnelStep {
   type: string;
   screen_id?: string;
@@ -116,6 +156,10 @@ export function createApi(conn: Connection) {
     sessionEvents: (id: string, sessionId: string) =>
       req<{ events: SessionEvent[] }>(`${p(id)}/sessions/${encodeURIComponent(sessionId)}/events`),
     screens: (id: string, days: number) => req<{ screens: ScreenStats[] }>(`${p(id)}/screens?days=${days}`),
+    heatmap: (id: string, screenId: string, days: number) =>
+      req<Heatmap>(`${p(id)}/heatmap?screen_id=${encodeURIComponent(screenId)}&days=${days}`),
+    issues: (id: string, days: number) => req<Issues>(`${p(id)}/issues?days=${days}`),
+    performance: (id: string, days: number) => req<Performance>(`${p(id)}/performance?days=${days}`),
     funnel: (id: string, steps: FunnelStep[], windowMs: number, days: number) =>
       req<FunnelResult>(`${p(id)}/funnel`, {
         method: 'POST',

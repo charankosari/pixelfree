@@ -74,9 +74,14 @@ async function simulateUser(i) {
     wait(2000, 9000);
     core.scroll('product_scroll', Math.floor(rand(100, 900)), Math.floor(rand(300, 1500)));
     wait(1000, 5000);
+    if (chance(0.3)) {
+      // A button that does nothing: should surface as a dead tap.
+      core.tap('wishlist', { x: rand(0.3, 0.7), y: rand(0.78, 0.8) });
+      wait(2500, 4000);
+    }
     if (chance(0.55)) {
       // Rage-ish double tap sometimes
-      const taps = chance(0.1) ? 4 : 1;
+      const taps = chance(0.15) ? 4 : 1; // some users rage-tap a slow button
       for (let t = 0; t < taps; t++) {
         core.tap('add_to_cart', { x: rand(0.4, 0.6), y: rand(0.86, 0.9) });
         wait(150, 400);

@@ -15,8 +15,8 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::routing::{get, post};
 use axum::http::{Method, header};
+use axum::routing::{get, post};
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::trace::TraceLayer;
 
@@ -32,6 +32,8 @@ pub struct AppState {
     pub rate_limiter: RateLimiter,
     pub validator: BatchValidator,
     pub admin_token: String,
+    /// Privacy threshold for `/heatmap` (distinct sessions).
+    pub heatmap_min_sessions: u64,
 }
 
 pub fn router(state: Arc<AppState>) -> Router {
@@ -48,6 +50,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/projects/{id}/screens", get(admin::screens))
         .route("/projects/{id}/funnel", post(admin::funnel))
+        .route("/projects/{id}/heatmap", get(admin::heatmap))
+        .route("/projects/{id}/issues", get(admin::issues))
+        .route("/projects/{id}/performance", get(admin::performance))
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             admin::require_admin,

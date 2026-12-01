@@ -55,6 +55,7 @@ services:
       ADMIN_TOKEN: dev-admin-token
       RATE_LIMIT_PER_SEC: "200"
       RATE_LIMIT_BURST: "1000"
+      HEATMAP_MIN_SESSIONS: "5"
       RUST_LOG: info
     ports:
       # Host port is configurable if 8080 is taken: PIXELFREE_PORT=8090 docker compose up -d

@@ -74,6 +74,14 @@ CREATE TABLE IF NOT EXISTS pixelfree.events
     error_type        LowCardinality(String),
     handled           Nullable(Bool),
     layout            String DEFAULT '',          -- layout_keyframe: {"viewport":..,"nodes":[..]} JSON text
+    method            LowCardinality(String) DEFAULT '',   -- request_summary
+    host              LowCardinality(String) DEFAULT '',
+    route             String DEFAULT '',
+    status_class      Nullable(UInt8),
+    start_kind        LowCardinality(String) DEFAULT '',   -- startup_summary
+    frames            Nullable(UInt32),                    -- frame_summary
+    slow_frames       Nullable(UInt32),
+    frozen_frames     Nullable(UInt32),
 
     -- time
     client_ts         DateTime64(3, 'UTC'),   -- event ts, device clock

@@ -48,6 +48,7 @@ async fn main() -> anyhow::Result<()> {
         rate_limiter: RateLimiter::new(cfg.rate_limit_per_sec, cfg.rate_limit_burst),
         validator: BatchValidator::new(),
         admin_token: cfg.admin_token.clone(),
+        heatmap_min_sessions: cfg.heatmap_min_sessions,
     });
 
     let listener = tokio::net::TcpListener::bind(&cfg.bind_addr).await?;

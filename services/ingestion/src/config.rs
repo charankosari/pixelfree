@@ -13,6 +13,8 @@ pub struct Config {
     pub rate_limit_per_sec: f64,
     pub rate_limit_burst: f64,
     pub key_cache_ttl: Duration,
+    /// Heatmaps with fewer distinct sessions than this are suppressed.
+    pub heatmap_min_sessions: u64,
 }
 
 impl Config {
@@ -42,6 +44,12 @@ impl Config {
                 "ADMIN_TOKEN is required (refusing to start without admin authentication)"
             );
         }
+        let heatmap_min_sessions = match get("HEATMAP_MIN_SESSIONS").filter(|v| !v.is_empty()) {
+            None => 5,
+            Some(v) => v.trim().parse::<u64>().map_err(|_| {
+                anyhow::anyhow!("HEATMAP_MIN_SESSIONS must be a non-negative integer, got {v:?}")
+            })?,
+        };
         Ok(Self {
             bind_addr: var("BIND_ADDR", "0.0.0.0:8080"),
             database_url: var(
@@ -56,6 +64,7 @@ impl Config {
             rate_limit_per_sec: num("RATE_LIMIT_PER_SEC", 200.0)?,
             rate_limit_burst: num("RATE_LIMIT_BURST", 1000.0)?,
             key_cache_ttl: Duration::from_secs_f64(num("KEY_CACHE_TTL_SECS", 30.0)?.max(0.0)),
+            heatmap_min_sessions,
         })
     }
 }
@@ -71,5 +80,18 @@ mod tests {
         let c = Config::from_lookup(|k| (k == "ADMIN_TOKEN").then(|| "t".to_string())).unwrap();
         assert_eq!(c.bind_addr, "0.0.0.0:8080");
         assert_eq!(c.clickhouse_db, "pixelfree");
+        assert_eq!(c.heatmap_min_sessions, 5);
+        let env = |k: &str| match k {
+            "ADMIN_TOKEN" => Some("t".to_string()),
+            "HEATMAP_MIN_SESSIONS" => Some("12".to_string()),
+            _ => None,
+        };
+        assert_eq!(Config::from_lookup(env).unwrap().heatmap_min_sessions, 12);
+        let bad = |k: &str| match k {
+            "ADMIN_TOKEN" => Some("t".to_string()),
+            "HEATMAP_MIN_SESSIONS" => Some("-1".to_string()),
+            _ => None,
+        };
+        assert!(Config::from_lookup(bad).is_err());
     }
 }

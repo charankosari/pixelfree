@@ -17,9 +17,23 @@ use uuid::Uuid;
 
 use crate::model::EventRow;
 use crate::store::{
-    AnalyticsStore, DayStats, EventSink, FunnelStep, ScreenStats, SessionEvent, SessionSummary,
-    StoreError, StoreResult, Totals,
+    AnalyticsStore, DayStats, DeadTap, EventSink, FunnelStep, HeatmapCell, HeatmapData, RageTap,
+    ScreenStats, SessionEvent, SessionSummary, StoreError, StoreResult, TargetTaps, Totals,
+    UxIssues, ErrorStats, FrameStats, PerformanceReport, RequestStats, StartupStats,
 };
+
+// Heatmap / UX-issue queries live in `src/sql/` so that
+// `tests/issues_sql_check.sh` can run the exact same SQL against a live ClickHouse.
+const HEATMAP_SUMMARY_SQL: &str = include_str!("sql/heatmap_summary.sql");
+const HEATMAP_CELLS_SQL: &str = include_str!("sql/heatmap_cells.sql");
+const HEATMAP_TARGETS_SQL: &str = include_str!("sql/heatmap_targets.sql");
+const HEATMAP_KEYFRAME_SQL: &str = include_str!("sql/heatmap_keyframe.sql");
+const RAGE_TAPS_SQL: &str = include_str!("sql/rage_taps.sql");
+const DEAD_TAPS_SQL: &str = include_str!("sql/dead_taps.sql");
+const PERF_REQUESTS_SQL: &str = include_str!("sql/perf_requests.sql");
+const PERF_STARTUP_SQL: &str = include_str!("sql/perf_startup.sql");
+const PERF_FRAMES_SQL: &str = include_str!("sql/perf_frames.sql");
+const PERF_ERRORS_SQL: &str = include_str!("sql/perf_errors.sql");
 
 #[derive(Clone)]
 pub struct ClickHouse {
@@ -165,7 +179,10 @@ fn layout_part(layout: &str, key: &str) -> Option<serde_json::Value> {
     if layout.is_empty() {
         return None;
     }
-    serde_json::from_str::<serde_json::Value>(layout).ok()?.get(key).cloned()
+    serde_json::from_str::<serde_json::Value>(layout)
+        .ok()?
+        .get(key)
+        .cloned()
 }
 
 fn opt(s: String) -> Option<String> {
@@ -391,6 +408,211 @@ impl AnalyticsStore for ClickHouse {
         let rows = self.select::<Raw>(&sql, params).await?;
         Ok(rows.into_iter().map(|r| (r.level, r.n)).collect())
     }
+
+    async fn heatmap(
+        &self,
+        project: Uuid,
+        screen_id: &str,
+        from: NaiveDate,
+        min_sessions: u64,
+    ) -> StoreResult<HeatmapData> {
+        #[derive(Deserialize, Default)]
+        struct Summary {
+            total_taps: u64,
+            sessions: u64,
+        }
+        #[derive(Deserialize)]
+        struct Target {
+            tgt: String,
+            taps: u64,
+            sessions: u64,
+        }
+        #[derive(Deserialize)]
+        struct Keyframe {
+            layout: String,
+        }
+        let params = || {
+            vec![
+                pid(project),
+                date(from),
+                ("screen_id".into(), screen_id.to_string()),
+            ]
+        };
+        let summary = self
+            .select::<Summary>(HEATMAP_SUMMARY_SQL, params())
+            .await?
+            .into_iter()
+            .next()
+            .unwrap_or_default();
+        let keyframe = self
+            .select::<Keyframe>(HEATMAP_KEYFRAME_SQL, params())
+            .await?
+            .into_iter()
+            .next()
+            .and_then(|k| serde_json::from_str::<serde_json::Value>(&k.layout).ok());
+        let mut out = HeatmapData {
+            total_taps: summary.total_taps,
+            sessions: summary.sessions,
+            keyframe,
+            ..Default::default()
+        };
+        // Below the privacy threshold the per-cell / per-target data is never read.
+        if summary.sessions >= min_sessions {
+            out.cells = self
+                .select::<HeatmapCell>(HEATMAP_CELLS_SQL, params())
+                .await?;
+            out.targets = self
+                .select::<Target>(HEATMAP_TARGETS_SQL, params())
+                .await?
+                .into_iter()
+                .map(|t| TargetTaps {
+                    target_id: t.tgt,
+                    taps: t.taps,
+                    sessions: t.sessions,
+                })
+                .collect();
+        }
+        Ok(out)
+    }
+
+    async fn performance(&self, project: Uuid, from: NaiveDate) -> StoreResult<PerformanceReport> {
+        #[derive(Deserialize)]
+        struct Req {
+            method: String,
+            host: String,
+            route: String,
+            n: u64,
+            error_rate: f64,
+            p50: f64,
+            p95: f64,
+        }
+        #[derive(Deserialize)]
+        struct Startup {
+            n: u64,
+            p50: Option<f64>,
+            p95: Option<f64>,
+        }
+        #[derive(Deserialize)]
+        struct Frames {
+            scr: String,
+            visits: u64,
+            total_frames: u64,
+            slow_ratio: f64,
+            frozen: u64,
+        }
+        #[derive(Deserialize)]
+        struct Errs {
+            et: String,
+            n: u64,
+            sessions: u64,
+            handled_ratio: f64,
+        }
+        let params = || vec![pid(project), date(from)];
+        let requests = self.select::<Req>(PERF_REQUESTS_SQL, params()).await?;
+        let startup = self.select::<Startup>(PERF_STARTUP_SQL, params()).await?;
+        let frames = self.select::<Frames>(PERF_FRAMES_SQL, params()).await?;
+        let errors = self.select::<Errs>(PERF_ERRORS_SQL, params()).await?;
+        let r3 = |v: f64| (v * 1000.0).round() / 1000.0;
+        Ok(PerformanceReport {
+            requests: requests
+                .into_iter()
+                .map(|r| RequestStats {
+                    method: r.method,
+                    host: r.host,
+                    route: r.route,
+                    count: r.n,
+                    error_rate: r3(r.error_rate),
+                    p50_ms: r.p50,
+                    p95_ms: r.p95,
+                })
+                .collect(),
+            startup: startup
+                .into_iter()
+                .next()
+                .map(|s| StartupStats {
+                    count: s.n,
+                    p50_ms: s.p50,
+                    p95_ms: s.p95,
+                })
+                .unwrap_or_default(),
+            frames: frames
+                .into_iter()
+                .map(|f| FrameStats {
+                    screen_id: f.scr,
+                    visits: f.visits,
+                    frames: f.total_frames,
+                    slow_ratio: r3(f.slow_ratio),
+                    frozen_frames: f.frozen,
+                })
+                .collect(),
+            errors: errors
+                .into_iter()
+                .map(|e| ErrorStats {
+                    error_type: e.et,
+                    count: e.n,
+                    sessions: e.sessions,
+                    handled_ratio: r3(e.handled_ratio),
+                })
+                .collect(),
+        })
+    }
+
+    async fn issues(&self, project: Uuid, from: NaiveDate) -> StoreResult<UxIssues> {
+        #[derive(Deserialize)]
+        struct Rage {
+            scr: String,
+            tgt: String,
+            sessions: u64,
+            examples: Vec<String>,
+        }
+        #[derive(Deserialize)]
+        struct Dead {
+            scr: String,
+            tgt: String,
+            taps: u64,
+            dead: u64,
+            sessions: u64,
+            examples: Vec<String>,
+        }
+        let rage = self
+            .select::<Rage>(RAGE_TAPS_SQL, vec![pid(project), date(from)])
+            .await?;
+        let dead = self
+            .select::<Dead>(DEAD_TAPS_SQL, vec![pid(project), date(from)])
+            .await?;
+        Ok(UxIssues {
+            rage_taps: rage
+                .into_iter()
+                .map(|r| RageTap {
+                    screen_id: opt(r.scr),
+                    target_id: r.tgt,
+                    occurrences: r.sessions,
+                    sessions: r.sessions,
+                    example_sessions: r.examples,
+                })
+                .collect(),
+            dead_taps: dead
+                .into_iter()
+                .map(|d| DeadTap {
+                    screen_id: opt(d.scr),
+                    target_id: d.tgt,
+                    taps: d.taps,
+                    dead: d.dead,
+                    dead_ratio: ratio(d.dead, d.taps),
+                    sessions: d.sessions,
+                    example_sessions: d.examples,
+                })
+                .collect(),
+        })
+    }
+}
+
+/// `num / den` rounded to 3 decimals (0 when `den == 0`).
+pub fn ratio(num: u64, den: u64) -> f64 {
+    if den == 0 {
+        return 0.0;
+    }
+    (num as f64 / den as f64 * 1000.0).round() / 1000.0
 }
 
 /// Build the `windowFunnel` condition list. Only the *shape* depends on the
@@ -446,5 +668,30 @@ mod tests {
         assert!(sql.contains("{s1_name:String}"));
         assert!(params.contains(&("s0_screen_id".into(), "home'--".into())));
         assert_eq!(params.len(), 4);
+    }
+
+    #[test]
+    fn ratio_rounds_to_three_decimals() {
+        assert_eq!(ratio(1, 3), 0.333);
+        assert_eq!(ratio(2, 3), 0.667);
+        assert_eq!(ratio(5, 5), 1.0);
+        assert_eq!(ratio(0, 0), 0.0);
+    }
+
+    #[test]
+    fn embedded_sql_is_parameterised_and_final() {
+        for sql in [
+            HEATMAP_SUMMARY_SQL,
+            HEATMAP_CELLS_SQL,
+            HEATMAP_TARGETS_SQL,
+            HEATMAP_KEYFRAME_SQL,
+            RAGE_TAPS_SQL,
+            DEAD_TAPS_SQL,
+        ] {
+            assert!(sql.contains("FROM events FINAL"));
+            assert!(sql.contains("project_id = {project_id:UUID}"));
+            assert!(sql.contains("{from_date:Date}"));
+        }
+        assert!(HEATMAP_CELLS_SQL.contains("screen_id = {screen_id:String}"));
     }
 }

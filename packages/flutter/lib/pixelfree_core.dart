@@ -12,6 +12,8 @@ export 'src/core/consent.dart' show Consent;
 export 'src/core/interfaces.dart';
 export 'src/core/layout.dart'
     show LayoutNode, kLayoutNodeKinds, kMaxLayoutNodes, roundTo;
+export 'src/core/network.dart'
+    show hostOf, hostAllowed, templateRoute, normalizeMethod, kHttpMethods;
 export 'src/core/validator.dart'
     show
         validateEvent,

@@ -187,7 +187,10 @@
             "scroll_summary",
             "custom",
             "error_summary",
-            "layout_keyframe"
+            "layout_keyframe",
+            "request_summary",
+            "startup_summary",
+            "frame_summary"
           ]
         },
         "session_id": {
@@ -282,6 +285,49 @@
           "items": {
             "$ref": "#/$defs/layout_node"
           }
+        },
+        "method": {
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE",
+            "HEAD",
+            "OPTIONS",
+            "OTHER"
+          ]
+        },
+        "host": {
+          "type": "string",
+          "pattern": "^[a-z0-9.-]{1,253}$"
+        },
+        "route": {
+          "type": "string",
+          "pattern": "^/[A-Za-z0-9_.:/-]{0,127}$"
+        },
+        "status_class": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "start_kind": {
+          "enum": [
+            "cold",
+            "warm"
+          ]
+        },
+        "frames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "slow_frames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "frozen_frames": {
+          "type": "integer",
+          "minimum": 0
         }
       },
       "allOf": [
@@ -416,6 +462,72 @@
             "properties": {
               "purpose": {
                 "const": "replay"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "request_summary"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "method",
+              "host",
+              "route",
+              "status_class",
+              "duration_ms"
+            ],
+            "properties": {
+              "purpose": {
+                "const": "diagnostics"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "startup_summary"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "duration_ms",
+              "start_kind"
+            ],
+            "properties": {
+              "purpose": {
+                "const": "diagnostics"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "frame_summary"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "screen_id",
+              "frames",
+              "slow_frames",
+              "frozen_frames",
+              "duration_ms"
+            ],
+            "properties": {
+              "purpose": {
+                "const": "diagnostics"
               }
             }
           }

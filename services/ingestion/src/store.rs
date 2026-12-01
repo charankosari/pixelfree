@@ -140,6 +140,113 @@ pub struct FunnelStep {
     pub target_id: Option<String>,
 }
 
+/// One heatmap cell on the fixed 12 x 24 grid (`c` 0..=11, `r` 0..=23).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct HeatmapCell {
+    pub c: u32,
+    pub r: u32,
+    pub n: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TargetTaps {
+    pub target_id: String,
+    pub taps: u64,
+    pub sessions: u64,
+}
+
+/// Raw heatmap data for one screen. The privacy threshold is applied by the
+/// handler (`cells`/`targets` are emptied when `sessions < min_sessions`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct HeatmapData {
+    /// Taps on the screen that carry both `x` and `y`.
+    pub total_taps: u64,
+    /// Distinct sessions with at least one coordinate tap on the screen.
+    pub sessions: u64,
+    pub cells: Vec<HeatmapCell>,
+    /// Top 50 targets over all taps on the screen (with or without coordinates).
+    pub targets: Vec<TargetTaps>,
+    /// Latest `layout_keyframe` of the screen: `{"viewport":..,"nodes":[..]}`.
+    pub keyframe: Option<serde_json::Value>,
+}
+
+/// Suspected rage taps on one `(screen_id, target_id)`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RageTap {
+    pub screen_id: Option<String>,
+    pub target_id: String,
+    /// Sessions with at least one burst (one occurrence per session).
+    pub occurrences: u64,
+    pub sessions: u64,
+    /// Up to 3 session ids, newest first.
+    pub example_sessions: Vec<String>,
+}
+
+/// Suspected dead taps on one `(screen_id, target_id)`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DeadTap {
+    pub screen_id: Option<String>,
+    pub target_id: String,
+    pub taps: u64,
+    pub dead: u64,
+    /// `dead / taps`, rounded to 3 decimals.
+    pub dead_ratio: f64,
+    /// Sessions with at least one dead tap.
+    pub sessions: u64,
+    /// Up to 3 session ids, newest first.
+    pub example_sessions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct UxIssues {
+    pub rage_taps: Vec<RageTap>,
+    pub dead_taps: Vec<DeadTap>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct RequestStats {
+    pub method: String,
+    pub host: String,
+    pub route: String,
+    pub count: u64,
+    pub error_rate: f64,
+    pub p50_ms: f64,
+    pub p95_ms: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct StartupStats {
+    pub count: u64,
+    pub p50_ms: Option<f64>,
+    pub p95_ms: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct FrameStats {
+    pub screen_id: String,
+    pub visits: u64,
+    pub frames: u64,
+    pub slow_ratio: f64,
+    pub frozen_frames: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct ErrorStats {
+    pub error_type: String,
+    pub count: u64,
+    pub sessions: u64,
+    pub handled_ratio: f64,
+}
+
+/// Diagnostics overview (protocol section 4d + error_summary).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct PerformanceReport {
+    pub requests: Vec<RequestStats>,
+    pub startup: StartupStats,
+    pub frames: Vec<FrameStats>,
+    pub errors: Vec<ErrorStats>,
+}
+
 #[async_trait]
 pub trait AnalyticsStore: Send + Sync {
     /// Per-day stats for days `>= from` (UTC) plus totals over the whole range.
@@ -164,4 +271,16 @@ pub trait AnalyticsStore: Send + Sync {
         window_ms: u64,
         from: NaiveDate,
     ) -> StoreResult<Vec<(u32, u64)>>;
+    /// Tap heatmap for one screen since `from`. Implementations may skip the
+    /// `cells` / `targets` queries when `sessions < min_sessions`.
+    async fn heatmap(
+        &self,
+        project: Uuid,
+        screen_id: &str,
+        from: NaiveDate,
+        min_sessions: u64,
+    ) -> StoreResult<HeatmapData>;
+    /// Suspected rage / dead taps since `from` (heuristics, see README).
+    async fn issues(&self, project: Uuid, from: NaiveDate) -> StoreResult<UxIssues>;
+    async fn performance(&self, project: Uuid, from: NaiveDate) -> StoreResult<PerformanceReport>;
 }

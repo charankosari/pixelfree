@@ -12,7 +12,7 @@ import {
   useScrollTracking,
 } from '@pixelfree/react-native';
 import { StatusBar } from 'expo-status-bar';
-import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 // Android emulator reaches the host machine via 10.0.2.2. Override with EXPO_PUBLIC_PIXELFREE_ENDPOINT.
@@ -165,6 +165,13 @@ function Product({ navigation }: Props<'product'>) {
         <Title id="product_title">Product</Title>
         <Block id="product_description" kind="text" h={60} />
         <Block id="product_reviews" kind="list" h={60} />
+        {/* Deliberately NOT a TrackedPressable and does nothing: auto-capture still records
+            the tap as "wishlist" (registered box), and the server flags it as a dead tap. */}
+        <TrackedView analyticsId="wishlist" kind="button">
+          <Pressable onPress={() => undefined} style={[styles.button, styles.buttonSubtle]}>
+            <Text style={[styles.buttonText, styles.buttonTextSubtle]}>♡ Save for later</Text>
+          </Pressable>
+        </TrackedView>
         <Button
           id="add_to_cart"
           label="Add to cart"

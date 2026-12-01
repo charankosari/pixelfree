@@ -217,3 +217,195 @@ async fn funnel_rejects_bad_steps() {
         assert_eq!(status, 400, "{steps}");
     }
 }
+
+fn heatmap_fixture(sessions: u64) -> pixelfree_server::store::HeatmapData {
+    use pixelfree_server::store::{HeatmapCell, HeatmapData, TargetTaps};
+    HeatmapData {
+        total_taps: 93,
+        sessions,
+        cells: vec![HeatmapCell { c: 5, r: 7, n: 12 }],
+        targets: vec![TargetTaps {
+            target_id: "product_card_1".into(),
+            taps: 30,
+            sessions: 22,
+        }],
+        keyframe: Some(json!({"viewport": {"w": 411.4, "h": 817.5}, "nodes": []})),
+    }
+}
+
+#[tokio::test]
+async fn heatmap_requires_auth_and_valid_screen_id() {
+    let h = harness();
+    let base = format!("/v1/admin/projects/{DEMO_PROJECT}/heatmap");
+    assert_eq!(
+        send(&h.app, get(&format!("{base}?screen_id=home"), None))
+            .await
+            .0,
+        401
+    );
+    for q in [
+        "",
+        "?screen_id=",
+        "?screen_id=a%20b",
+        "?screen_id=x'%20OR%201=1",
+        "?screen_id=home&days=0",
+        "?screen_id=home&days=91",
+    ] {
+        let (status, _) = send(&h.app, get(&format!("{base}{q}"), Some(ADMIN))).await;
+        assert_eq!(status, 400, "{q}");
+    }
+    let other = Uuid::new_v4();
+    let (status, _) = send(
+        &h.app,
+        get(
+            &format!("/v1/admin/projects/{other}/heatmap?screen_id=home"),
+            Some(ADMIN),
+        ),
+    )
+    .await;
+    assert_eq!(status, 404);
+    assert!(h.analytics.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn heatmap_shape_above_threshold() {
+    let h = harness();
+    *h.analytics.heatmap.lock().unwrap() = heatmap_fixture(41);
+    let (status, resp) = send(
+        &h.app,
+        get(
+            &format!("/v1/admin/projects/{DEMO_PROJECT}/heatmap?screen_id=auth:login/v2&days=14"),
+            Some(ADMIN),
+        ),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let j = json_body(resp).await;
+    assert_eq!(
+        j,
+        json!({
+            "screen_id": "auth:login/v2", "days": 14, "grid": {"cols": 12, "rows": 24},
+            "total_taps": 93, "sessions": 41, "min_sessions": MIN_SESSIONS, "suppressed": false,
+            "cells": [{"c": 5, "r": 7, "n": 12}],
+            "targets": [{"target_id": "product_card_1", "taps": 30, "sessions": 22}],
+            "keyframe": {"viewport": {"w": 411.4, "h": 817.5}, "nodes": []}
+        })
+    );
+    assert_eq!(
+        *h.analytics.heatmap_args.lock().unwrap(),
+        Some(("auth:login/v2".to_string(), MIN_SESSIONS))
+    );
+    assert_eq!(
+        h.analytics.calls.lock().unwrap().clone(),
+        vec![("heatmap".to_string(), DEMO_PROJECT)]
+    );
+}
+
+#[tokio::test]
+async fn heatmap_suppressed_below_threshold() {
+    let h = harness();
+    // The fake returns cells/targets anyway: the handler must withhold them.
+    *h.analytics.heatmap.lock().unwrap() = heatmap_fixture(MIN_SESSIONS - 1);
+    let (status, resp) = send(
+        &h.app,
+        get(
+            &format!("/v1/admin/projects/{DEMO_PROJECT}/heatmap?screen_id=home"),
+            Some(ADMIN),
+        ),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let j = json_body(resp).await;
+    assert_eq!(j["suppressed"], true);
+    assert_eq!(j["days"], 7);
+    assert_eq!(j["sessions"], MIN_SESSIONS - 1);
+    assert_eq!(j["total_taps"], 93);
+    assert_eq!(j["cells"], json!([]));
+    assert_eq!(j["targets"], json!([]));
+
+    // Exactly at the threshold is not suppressed; no keyframe -> null.
+    let mut data = heatmap_fixture(MIN_SESSIONS);
+    data.keyframe = None;
+    *h.analytics.heatmap.lock().unwrap() = data;
+    let (_, resp) = send(
+        &h.app,
+        get(
+            &format!("/v1/admin/projects/{DEMO_PROJECT}/heatmap?screen_id=home"),
+            Some(ADMIN),
+        ),
+    )
+    .await;
+    let j = json_body(resp).await;
+    assert_eq!(j["suppressed"], false);
+    assert_eq!(j["cells"].as_array().unwrap().len(), 1);
+    assert!(j["keyframe"].is_null());
+}
+
+#[tokio::test]
+async fn issues_shape_and_auth() {
+    use pixelfree_server::store::{DeadTap, RageTap, UxIssues};
+    let h = harness();
+    let path = format!("/v1/admin/projects/{DEMO_PROJECT}/issues?days=30");
+    assert_eq!(send(&h.app, get(&path, None)).await.0, 401);
+    assert_eq!(send(&h.app, get(&path, Some("nope"))).await.0, 401);
+    assert_eq!(
+        send(
+            &h.app,
+            get(
+                &format!("/v1/admin/projects/{DEMO_PROJECT}/issues?days=0"),
+                Some(ADMIN)
+            )
+        )
+        .await
+        .0,
+        400
+    );
+    *h.analytics.issues.lock().unwrap() = UxIssues {
+        rage_taps: vec![RageTap {
+            screen_id: Some("home".into()),
+            target_id: "auto:c3r12".into(),
+            occurrences: 2,
+            sessions: 2,
+            example_sessions: vec!["s2".into(), "s1".into()],
+        }],
+        dead_taps: vec![DeadTap {
+            screen_id: None,
+            target_id: "buy".into(),
+            taps: 3,
+            dead: 1,
+            dead_ratio: 0.333,
+            sessions: 1,
+            example_sessions: vec!["s3".into()],
+        }],
+    };
+    let (status, resp) = send(&h.app, get(&path, Some(ADMIN))).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        json_body(resp).await,
+        json!({
+            "days": 30,
+            "rage_taps": [{"screen_id": "home", "target_id": "auto:c3r12", "occurrences": 2,
+                           "sessions": 2, "example_sessions": ["s2", "s1"]}],
+            "dead_taps": [{"screen_id": null, "target_id": "buy", "taps": 3, "dead": 1,
+                           "dead_ratio": 0.333, "sessions": 1, "example_sessions": ["s3"]}]
+        })
+    );
+    let (status, resp) = send(
+        &h.app,
+        get(
+            &format!("/v1/admin/projects/{DEMO_PROJECT}/issues"),
+            Some(ADMIN),
+        ),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(json_body(resp).await["days"], 7);
+    assert!(
+        h.analytics
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|(name, id)| name == "issues" && *id == DEMO_PROJECT)
+    );
+}

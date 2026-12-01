@@ -87,11 +87,23 @@ const Tile = ({ label, value }: { label: string; value: string }) => (
   </div>
 );
 
-export function SessionsView({ api, project }: { api: Api; project: string }) {
+export function SessionsView({
+  api,
+  project,
+  openId,
+  onOpen,
+}: {
+  api: Api;
+  project: string;
+  openId: string | null;
+  onOpen: (id: string | null) => void;
+}) {
   const [reload, setReload] = useState(0);
   const { data, error, loading } = useLoad(() => api.sessions(project, 100), [project, reload]);
-  const [open, setOpen] = useState<SessionSummary | null>(null);
-  if (open) return <SessionDetail api={api} project={project} session={open} onBack={() => setOpen(null)} />;
+  if (openId) {
+    const summary = data?.sessions.find((s) => s.session_id === openId);
+    return <SessionDetail api={api} project={project} sessionId={openId} summary={summary} onBack={() => onOpen(null)} />;
+  }
   return (
     <div className="card">
       <div className="toolbar" style={{ marginBottom: 8 }}>
@@ -108,7 +120,7 @@ export function SessionsView({ api, project }: { api: Api; project: string }) {
           </thead>
           <tbody>
             {data.sessions.map((s) => (
-              <tr key={s.session_id} className="clickable" onClick={() => setOpen(s)}>
+              <tr key={s.session_id} className="clickable" onClick={() => onOpen(s.session_id)}>
                 <td>{fmtTime(s.start_ts)}</td>
                 <td>{s.platform} · {s.ui_toolkit.replace('_', ' ')}</td>
                 <td>{s.app_version}</td>
@@ -125,14 +137,28 @@ export function SessionsView({ api, project }: { api: Api; project: string }) {
   );
 }
 
-function SessionDetail({ api, project, session, onBack }: { api: Api; project: string; session: SessionSummary; onBack: () => void }) {
-  const { data, error } = useLoad<{ events: SessionEvent[] }>(() => api.sessionEvents(project, session.session_id), [project, session.session_id]);
+function SessionDetail({
+  api,
+  project,
+  sessionId,
+  summary,
+  onBack,
+}: {
+  api: Api;
+  project: string;
+  sessionId: string;
+  summary?: SessionSummary;
+  onBack: () => void;
+}) {
+  const { data, error } = useLoad<{ events: SessionEvent[] }>(() => api.sessionEvents(project, sessionId), [project, sessionId]);
   return (
     <>
       <div className="toolbar">
         <button onClick={onBack}>← Sessions</button>
         <span className="muted">
-          {fmtTime(session.start_ts)} · {session.platform} · app {session.app_version} · user {session.anon_id.slice(0, 8)}
+          {summary
+            ? `${fmtTime(summary.start_ts)} · ${summary.platform} · app ${summary.app_version} · user ${summary.anon_id.slice(0, 8)}`
+            : `session ${sessionId.slice(0, 8)}`}
         </span>
       </div>
       <Err msg={error} />

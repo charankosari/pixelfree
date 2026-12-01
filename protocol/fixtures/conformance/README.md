@@ -8,7 +8,8 @@
    scenario's `config`:
    ```json
    { "projectKey": "pk_test_conformance", "appVersion": "1.0.0", "flushAt": 1000,
-     "maxQueueSize": 1000, "sessionTimeoutMs": 1800000, "sensitiveScreens": [] }
+     "maxQueueSize": 1000, "sessionTimeoutMs": 1800000, "sensitiveScreens": [],
+     "networkHosts": [] }
    ```
    Timer-based flushing must be disabled (or never fire) in the runner.
 2. Executes `steps` in order:
@@ -27,6 +28,9 @@
    | `flush` | — | `flush()` and await it |
    | `reset` | — | `reset()` |
    | `layout` | `viewport` `{w,h}`, `nodes` (array of `{id, kind, x, y, w, h}`) | `layout(viewport, nodes)` — keyframe for the current screen |
+   | `request` | `method`, `url`, `status` (0 = network error), `duration_ms` | `request(method, url, status, durationMs)` — core applies allowlist + templating |
+   | `startup` | `duration_ms`, `start_kind` | `startup(durationMs, kind)` |
+   | `frames` | `frames`, `slow_frames`, `frozen_frames`, `duration_ms` | `frames(...)` for the current screen |
    | `restart` | — | simulate process death: wait for idle, drop the instance **without** flushing, then create a new instance with the **same storage**, same config and the same fake clock, and `await init()` |
 
    After **every** step the runner waits until any send **and any storage write**

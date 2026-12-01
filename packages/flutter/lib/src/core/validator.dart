@@ -27,7 +27,17 @@ const Set<String> kEventTypes = <String>{
   'custom',
   'error_summary',
   'layout_keyframe',
+  'request_summary',
+  'startup_summary',
+  'frame_summary',
 };
+
+const Set<String> _methods = <String>{
+  'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'OTHER', //
+};
+const Set<String> _startKinds = <String>{'cold', 'warm'};
+final RegExp _hostRe = RegExp(r'^[a-z0-9.-]{1,253}$');
+final RegExp _routeRe = RegExp(r'^/[A-Za-z0-9_.:/-]{0,127}$');
 
 const Set<String> kPurposes = <String>{'analytics', 'diagnostics', 'replay'};
 
@@ -54,6 +64,14 @@ const Set<String> _allowedKeys = <String>{
   'handled',
   'viewport',
   'nodes',
+  'method',
+  'host',
+  'route',
+  'status_class',
+  'start_kind',
+  'frames',
+  'slow_frames',
+  'frozen_frames',
 };
 
 const Set<String> _viewportKeys = <String>{'w', 'h'};
@@ -224,7 +242,62 @@ String? validateEvent(Map<String, Object?> e) {
     if (err != null) return err;
   }
 
+  if (e.containsKey('method') && !_methods.contains(e['method'])) {
+    return 'invalid method';
+  }
+  if (e.containsKey('host')) {
+    final v = e['host'];
+    if (v is! String || !_hostRe.hasMatch(v)) return 'invalid host';
+  }
+  if (e.containsKey('route')) {
+    final v = e['route'];
+    if (v is! String || !_routeRe.hasMatch(v)) return 'invalid route';
+  }
+  if (e.containsKey('status_class')) {
+    final v = e['status_class'];
+    if (v is! int || v < 0 || v > 5) return 'invalid status_class';
+  }
+  if (e.containsKey('start_kind') && !_startKinds.contains(e['start_kind'])) {
+    return 'invalid start_kind';
+  }
+  for (final k in const ['frames', 'slow_frames', 'frozen_frames']) {
+    if (e.containsKey(k) && !_isNonNegInt(e[k])) return 'invalid $k';
+  }
+
   switch (type) {
+    case 'request_summary':
+      for (final k in const [
+        'method',
+        'host',
+        'route',
+        'status_class',
+        'duration_ms'
+      ]) {
+        if (!e.containsKey(k)) return 'request_summary requires $k';
+      }
+      if (purpose != 'diagnostics') {
+        return 'request_summary purpose must be diagnostics';
+      }
+    case 'startup_summary':
+      if (!e.containsKey('duration_ms') || !e.containsKey('start_kind')) {
+        return 'startup_summary requires duration_ms and start_kind';
+      }
+      if (purpose != 'diagnostics') {
+        return 'startup_summary purpose must be diagnostics';
+      }
+    case 'frame_summary':
+      for (final k in const [
+        'screen_id',
+        'frames',
+        'slow_frames',
+        'frozen_frames',
+        'duration_ms'
+      ]) {
+        if (!e.containsKey(k)) return 'frame_summary requires $k';
+      }
+      if (purpose != 'diagnostics') {
+        return 'frame_summary purpose must be diagnostics';
+      }
     case 'screen_view':
       if (!e.containsKey('screen_id')) return 'screen_view requires screen_id';
     case 'tap':

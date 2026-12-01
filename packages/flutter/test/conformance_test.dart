@@ -47,6 +47,10 @@ AnalyticsConfig _configFor(Map<String, dynamic> overrides) {
       ...((overrides['sensitiveScreens'] as List<dynamic>?) ?? const <dynamic>[])
           .cast<String>(),
     },
+    networkHosts: <String>[
+      ...((overrides['networkHosts'] as List<dynamic>?) ?? const <dynamic>[])
+          .cast<String>(),
+    ],
   );
 }
 
@@ -109,6 +113,17 @@ Future<void> _runStep(Map<String, dynamic> step, Harness h) async {
             ),
         ],
       );
+    case 'request':
+      core.request(step['method'] as String, step['url'] as String,
+          (step['status'] as num).toInt(), step['duration_ms'] as num);
+    case 'startup':
+      core.startup(step['duration_ms'] as num, step['start_kind'] as String);
+    case 'frames':
+      core.frames(
+          (step['frames'] as num).toInt(),
+          (step['slow_frames'] as num).toInt(),
+          (step['frozen_frames'] as num).toInt(),
+          step['duration_ms'] as num);
     case 'restart':
       await h.restart();
       return;

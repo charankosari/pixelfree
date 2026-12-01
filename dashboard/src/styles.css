@@ -134,3 +134,13 @@ tr.clickable:hover td { background: var(--mark-soft); }
 .wn-text .wn-lines i { height: 6px; }
 .wn-hit { outline: 3px solid var(--tap); outline-offset: 1px; box-shadow: 0 0 0 6px color-mix(in srgb, var(--tap) 25%, transparent); z-index: 2; }
 .screen-pill { position: absolute; left: 8px; bottom: 8px; font-size: 11px; background: var(--text); color: var(--bg); padding: 2px 8px; border-radius: 99px; opacity: .8; z-index: 3; }
+
+/* Heatmaps */
+.heat { position: absolute; inset: 0; z-index: 3; }
+.heat-cell { position: absolute; background: var(--tap); }
+.heat-under { opacity: .55; }
+.heat-legend { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-3); margin-top: 10px; width: 280px; }
+.heat-legend i { flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(to right, color-mix(in srgb, var(--tap) 15%, transparent), var(--tap)); }
+.ratio { height: 8px; background: var(--grid); border-radius: 4px; overflow: hidden; }
+.ratio i { display: block; height: 100%; background: var(--warning); border-radius: 0 4px 4px 0; }
+button.linkish { border: none; background: none; color: var(--accent); padding: 0 6px 0 0; text-decoration: underline; }

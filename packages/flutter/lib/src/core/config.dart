@@ -11,6 +11,7 @@ class AnalyticsConfig {
     this.maxBatchSize = 500,
     this.sessionTimeoutMs = 1800000,
     this.sensitiveScreens = const <String>{},
+    this.networkHosts = const <String>[],
     this.debug = false,
   });
 
@@ -47,6 +48,12 @@ class AnalyticsConfig {
   /// marked `sensitive: true`.
   final Set<String> sensitiveScreens;
 
+  /// Hosts whose HTTP requests may be summarized as `request_summary`
+  /// (protocol §4d): an exact host (`api.example.com`) or `*.example.com`
+  /// for subdomains (not the apex). Empty (default) ⇒ no request is ever
+  /// recorded. Requests also need `diagnostics` consent.
+  final List<String> networkHosts;
+
   /// Log SDK-internal problems (never event payloads) via the logger.
   final bool debug;
 
@@ -61,6 +68,7 @@ class AnalyticsConfig {
     int? maxBatchSize,
     int? sessionTimeoutMs,
     Set<String>? sensitiveScreens,
+    List<String>? networkHosts,
     bool? debug,
   }) =>
       AnalyticsConfig(
@@ -74,6 +82,7 @@ class AnalyticsConfig {
         maxBatchSize: maxBatchSize ?? this.maxBatchSize,
         sessionTimeoutMs: sessionTimeoutMs ?? this.sessionTimeoutMs,
         sensitiveScreens: sensitiveScreens ?? this.sensitiveScreens,
+        networkHosts: networkHosts ?? this.networkHosts,
         debug: debug ?? this.debug,
       );
 }

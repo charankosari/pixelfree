@@ -124,7 +124,7 @@ export function Replay({ events }: { events: SessionEvent[] }) {
   );
 }
 
-function WireNode({ node, hit }: { node: LayoutNode; hit: boolean }) {
+export function WireNode({ node, hit }: { node: LayoutNode; hit: boolean }) {
   const style = {
     left: `${node.x * 100}%`,
     top: `${node.y * 100}%`,

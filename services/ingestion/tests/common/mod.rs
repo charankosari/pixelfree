@@ -4,23 +4,24 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use pixelfree_server::limits::{KeyCache, RateLimiter};
-use pixelfree_server::model::EventRow;
-use pixelfree_server::store::*;
-use pixelfree_server::validation::BatchValidator;
-use pixelfree_server::{AppState, router};
 use async_trait::async_trait;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, Response};
 use chrono::{NaiveDate, Utc};
 use http_body_util::BodyExt;
+use pixelfree_server::limits::{KeyCache, RateLimiter};
+use pixelfree_server::model::EventRow;
+use pixelfree_server::store::*;
+use pixelfree_server::validation::BatchValidator;
+use pixelfree_server::{AppState, router};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
 pub const ADMIN: &str = "test-admin-token";
 pub const DEMO_PROJECT: Uuid = Uuid::from_u128(0x1);
+pub const MIN_SESSIONS: u64 = 5;
 
 /// In-memory project store. `accept_any` makes every key valid (fixture tests).
 #[derive(Default)]
@@ -130,6 +131,12 @@ impl EventSink for FakeSink {
 pub struct FakeAnalytics {
     pub calls: Mutex<Vec<(String, Uuid)>>,
     pub funnel_levels: Mutex<Vec<(u32, u64)>>,
+    /// Returned by `heatmap` (cells/targets filled regardless of the threshold,
+    /// so tests can check the handler suppresses them).
+    pub heatmap: Mutex<HeatmapData>,
+    /// Arguments of the last `heatmap` call: (screen_id, min_sessions).
+    pub heatmap_args: Mutex<Option<(String, u64)>>,
+    pub issues: Mutex<UxIssues>,
 }
 
 #[async_trait]
@@ -176,6 +183,25 @@ impl AnalyticsStore for FakeAnalytics {
         self.calls.lock().unwrap().push(("funnel".into(), p));
         Ok(self.funnel_levels.lock().unwrap().clone())
     }
+    async fn heatmap(
+        &self,
+        p: Uuid,
+        screen_id: &str,
+        _f: NaiveDate,
+        min_sessions: u64,
+    ) -> StoreResult<HeatmapData> {
+        self.calls.lock().unwrap().push(("heatmap".into(), p));
+        *self.heatmap_args.lock().unwrap() = Some((screen_id.into(), min_sessions));
+        Ok(self.heatmap.lock().unwrap().clone())
+    }
+    async fn issues(&self, p: Uuid, _f: NaiveDate) -> StoreResult<UxIssues> {
+        self.calls.lock().unwrap().push(("issues".into(), p));
+        Ok(self.issues.lock().unwrap().clone())
+    }
+    async fn performance(&self, p: Uuid, _f: NaiveDate) -> StoreResult<PerformanceReport> {
+        self.calls.lock().unwrap().push(("performance".into(), p));
+        Ok(self.performance.lock().unwrap().clone())
+    }
 }
 
 pub struct Harness {
@@ -197,6 +223,7 @@ pub fn harness_with(projects: FakeProjects, rate_per_sec: f64, burst: f64) -> Ha
         rate_limiter: RateLimiter::new(rate_per_sec, burst),
         validator: BatchValidator::new(),
         admin_token: ADMIN.into(),
+        heatmap_min_sessions: MIN_SESSIONS,
     });
     Harness {
         app: router(state),

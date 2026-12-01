@@ -28,6 +28,7 @@ import { Pixelfree, type ReactNativeAnalyticsConfig } from './client';
 import { toScreenId } from './screenId';
 
 const Ctx = createContext<Pixelfree | null>(null);
+const rootStyle = { flex: 1 } as const;
 /** Screen id of the nearest <LayoutScope>. */
 const ScopeCtx = createContext<string | null>(null);
 
@@ -117,7 +118,22 @@ export function AnalyticsProvider({ config, client, children }: AnalyticsProvide
     // Only destroy instances we created.
     return client ? undefined : () => instance.destroy();
   }, [client, instance]);
-  return <Ctx.Provider value={instance}>{children}</Ctx.Provider>;
+  if (!instance.autocaptureTaps) return <Ctx.Provider value={instance}>{children}</Ctx.Provider>;
+  // Plain touch handlers observe taps without joining the responder system,
+  // so gestures, scrolling and presses behave exactly as before.
+  return (
+    <Ctx.Provider value={instance}>
+      <View
+        style={rootStyle}
+        collapsable={false}
+        onTouchStart={(e) => instance.onRootTouchStart(e.nativeEvent.pageX, e.nativeEvent.pageY, e.nativeEvent.touches?.length ?? 1)}
+        onTouchEnd={(e) => instance.onRootTouchEnd(e.nativeEvent.pageX, e.nativeEvent.pageY)}
+        onTouchCancel={() => instance.onRootTouchCancel()}
+      >
+        {children}
+      </View>
+    </Ctx.Provider>
+  );
 }
 
 export function useAnalytics(): Pixelfree {
@@ -201,7 +217,7 @@ export const TrackedPressable: ForwardRefExoticComponent<TrackedPressableProps &
   TrackedPressableRef,
   TrackedPressableProps
 >(function TrackedPressable(
-  { analyticsId, onPress, onLayout, ...rest },
+  { analyticsId, onPress, onPressIn, onLayout, ...rest },
   ref,
 ) {
   const a = useContext(Ctx);
@@ -221,10 +237,18 @@ export const TrackedPressable: ForwardRefExoticComponent<TrackedPressableProps &
     },
     [a, analyticsId, onPress],
   );
+  const handlePressIn = useCallback(
+    (e: GestureResponderEvent) => {
+      a?.markExplicitPress();
+      onPressIn?.(e);
+    },
+    [a, onPressIn],
+  );
   return (
     <Pressable
       ref={setRef}
       {...rest}
+      onPressIn={handlePressIn}
       onLayout={(e) => {
         node.onLayout(e);
         onLayout?.(e);

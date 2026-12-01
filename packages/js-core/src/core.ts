@@ -1,4 +1,5 @@
 import { uuidv4 } from './ids';
+import { hostAllowed, hostOf, normalizeMethod, templateRoute } from './network';
 import { isIdent, validateEvent, validateProps } from './validate';
 import {
   NO_CONSENT,
@@ -79,6 +80,7 @@ export class AnalyticsCore {
     debug: boolean;
   };
   private readonly sensitive: Set<string>;
+  private readonly networkHosts: string[];
   private readonly now: () => number;
   private readonly uuid: () => string;
   private readonly timers: Timers;
@@ -127,6 +129,7 @@ export class AnalyticsCore {
       debug: !!config.debug,
     };
     this.sensitive = new Set(config.sensitiveScreens ?? []);
+    this.networkHosts = [...(config.networkHosts ?? [])];
     this.now = deps.now ?? (() => Date.now());
     this.uuid = deps.uuid ?? uuidv4;
     this.timers = deps.timers ?? defaultTimers;
@@ -307,6 +310,61 @@ export class AnalyticsCore {
         }
         this.lastKeyframe.set(screen, sig);
       }
+    });
+  }
+
+  /** Whether a request to `url` would be summarized (cheap check for bindings). */
+  wantsRequest(url: string): boolean {
+    if (!this.consent.diagnostics || this.networkHosts.length === 0) return false;
+    const host = hostOf(url);
+    return host !== null && hostAllowed(host, this.networkHosts);
+  }
+
+  /**
+   * HTTP request summary (protocol §4d): only for allowlisted hosts; the URL is reduced to
+   * host + route template here. `status` 0 = network error / no response.
+   */
+  request(method: string, url: string, status: number, durationMs: number): void {
+    this.safe(() => {
+      if (!this.wantsRequest(url)) return;
+      const st = Number.isFinite(status) ? Math.floor(status / 100) : 0;
+      this.emit(
+        {
+          type: 'request_summary',
+          method: normalizeMethod(method),
+          host: hostOf(url)!,
+          route: templateRoute(url),
+          status_class: st >= 1 && st <= 5 ? st : 0,
+          duration_ms: Number.isFinite(durationMs) ? Math.max(0, Math.round(durationMs)) : durationMs,
+        },
+        'diagnostics',
+      );
+    });
+  }
+
+  /** Time to first screen (once per process, or `warm` after a session-timeout resume). */
+  startup(durationMs: number, kind: 'cold' | 'warm'): void {
+    this.safe(() => {
+      this.emit(
+        { type: 'startup_summary', duration_ms: Number.isFinite(durationMs) ? Math.max(0, Math.round(durationMs)) : durationMs, start_kind: kind },
+        'diagnostics',
+      );
+    });
+  }
+
+  /** Frame statistics for the current screen visit (needs analytics + diagnostics). */
+  frames(frames: number, slowFrames: number, frozenFrames: number, durationMs: number): void {
+    this.safe(() => {
+      this.emit(
+        {
+          type: 'frame_summary',
+          frames,
+          slow_frames: slowFrames,
+          frozen_frames: frozenFrames,
+          duration_ms: Number.isFinite(durationMs) ? Math.max(0, Math.round(durationMs)) : durationMs,
+        },
+        'diagnostics',
+      );
     });
   }
 

@@ -90,6 +90,9 @@ Custom event names: `^[a-z][a-z0-9_]{0,63}$`.
 | `custom` | analytics | `name` (required), `props?` |
 | `error_summary` | diagnostics | `error_type` (class/kind name, ≤128 chars), `handled` (bool). **No messages or stack traces in v1.** |
 | `layout_keyframe` | **replay** | `screen_id` (required), `viewport` `{w, h}` (logical px, required), `nodes` (required, 1–200) — see §4b |
+| `request_summary` | diagnostics | `method`, `host`, `route`, `status_class`, `duration_ms` — see §4d |
+| `startup_summary` | diagnostics | `duration_ms`, `start_kind` (`cold` \| `warm`) — see §4d |
+| `frame_summary` | diagnostics | `screen_id`, `frames`, `slow_frames`, `frozen_frames`, `duration_ms` — see §4d |
 
 `props`: object, ≤ 20 keys, keys match `^[a-z][a-z0-9_]{0,39}$`,
 values are `string` (≤ 128 chars), `number`, `boolean` or `null`. No nested objects.
@@ -128,6 +131,62 @@ the core only enforces the rules above.
 
 Unknown `type` values MUST be rejected per event by the server (other events
 in the batch are still accepted), so new event types require a protocol minor bump.
+
+### 4c. Auto-captured taps
+
+Bindings may observe completed taps at the app root (without claiming gestures) so apps
+need not wrap every button. An auto-captured tap is an ordinary `tap` event whose
+`target_id` is resolved, in order:
+
+1. the id of the **smallest registered layout node** (§4b) on the current screen whose
+   last captured box contains the tap point;
+2. otherwise `auto:c<col>r<row>` — the cell of a coarse **8 × 16 grid** over the viewport
+   (`col = min(7, floor(x·8))`, `row = min(15, floor(y·16))`), e.g. `auto:c3r12`.
+
+Never derive ids from text, accessibility labels or view-hierarchy names. A tap already
+recorded explicitly (e.g. by `TrackedPressable` / `AnalyticsTap`) within 300 ms at the
+same point must not be recorded again. A movement > 10 logical px or a press longer than
+600 ms is not a tap. All other tap rules (consent, sensitive screens, coordinates only
+with replay) apply unchanged.
+
+### 4d. Network & performance (diagnostics)
+
+**`request_summary`** — one per completed HTTP request, **opt-in per host**:
+
+| Field | Rule |
+|---|---|
+| `method` | `GET` \| `POST` \| `PUT` \| `PATCH` \| `DELETE` \| `HEAD` \| `OPTIONS` \| `OTHER` |
+| `host` | hostname only (lower-case, no port/credentials), must match the app's `networkHosts` allowlist (exact, or `*.example.com` for subdomains). Requests to any other host are **not recorded at all**. |
+| `route` | path **template** produced by the core (below); never the raw URL |
+| `status_class` | `floor(status / 100)` (1–5), or `0` for a network error / no response |
+| `duration_ms` | integer ≥ 0 |
+
+Route templating (identical in every SDK; verified by conformance):
+1. Drop scheme, host, query (`?…`) and fragment (`#…`); keep the path. Empty path → `/`.
+2. Split on `/`, ignore empty segments. Each segment is replaced by `:id` if it is all
+   digits, a UUID, ≥ 8 hex characters, longer than 32 characters, or contains any
+   character outside `[A-Za-z0-9_.-]` (e.g. `@`, `=`, `%`, `+`, `:`); otherwise kept.
+3. If there are more than 8 segments, keep the first 8 and append a final `:rest`.
+4. Result: `/` + segments joined by `/` (e.g. `/v2/users/:id/orders`). While the result is
+   longer than 128 characters, drop the last kept segment before `:rest` (adding `:rest`
+   if not present).
+
+**`startup_summary`** — once per process: time from the earliest point the binding can
+observe (JS bundle start, Dart `main`) to the first screen being shown. `start_kind`:
+`cold` for a new process, `warm` when the app returns from background after the session
+timeout.
+
+**`frame_summary`** — per screen visit (emitted when leaving the screen or backgrounding):
+`frames` rendered, `slow_frames` (> 16.7 ms), `frozen_frames` (> 700 ms), `duration_ms`
+of the visit. Bindings without frame timing (e.g. React Native without a native module)
+do not emit it.
+
+All three require `diagnostics` consent and carry the current `screen_id` only when
+`analytics` consent is also granted (as for `error_summary`). Because `frame_summary`
+*requires* a screen, it is effectively emitted only with both consents. Durations are
+rounded to whole milliseconds by the core; HTTP methods are upper-cased before mapping
+unknown ones to `OTHER`. Request/response bodies,
+headers, query strings and full URLs are never collected.
 
 ## 5. Sessions
 

@@ -1,6 +1,8 @@
 import { StrictMode, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApi, type Connection, type Project } from './api';
+import { HeatmapView, IssuesView } from './components/Insights';
+import { PerformanceView } from './components/Performance';
 import { FunnelView, OverviewView, ScreensView, SessionsView } from './components/Views';
 import './styles.css';
 
@@ -39,11 +41,14 @@ function Login({ onConnect }: { onConnect: (c: Connection) => void }) {
   );
 }
 
-type Tab = 'overview' | 'sessions' | 'screens' | 'funnel';
+type Tab = 'overview' | 'sessions' | 'screens' | 'heatmaps' | 'issues' | 'performance' | 'funnel';
 const TABS: [Tab, string][] = [
   ['overview', 'Overview'],
   ['sessions', 'Sessions & replay'],
   ['screens', 'Screens'],
+  ['heatmaps', 'Heatmaps'],
+  ['issues', 'Issues'],
+  ['performance', 'Performance'],
   ['funnel', 'Funnels'],
 ];
 
@@ -60,6 +65,7 @@ function App() {
   });
   const [tab, setTab] = useState<Tab>('overview');
   const [days, setDays] = useState(7);
+  const [openSession, setOpenSession] = useState<string | null>(null);
   const [error, setError] = useState<string>();
 
   useEffect(() => {
@@ -132,7 +138,20 @@ function App() {
         </div>
         {error && <div className="error">{error}</div>}
         {project && tab === 'overview' && <OverviewView api={api} project={project} days={days} />}
-        {project && tab === 'sessions' && <SessionsView api={api} project={project} />}
+        {project && tab === 'sessions' && <SessionsView api={api} project={project} openId={openSession} onOpen={setOpenSession} />}
+        {project && tab === 'performance' && <PerformanceView api={api} project={project} days={days} />}
+        {project && tab === 'heatmaps' && <HeatmapView api={api} project={project} days={days} />}
+        {project && tab === 'issues' && (
+          <IssuesView
+            api={api}
+            project={project}
+            days={days}
+            onOpenSession={(id) => {
+              setOpenSession(id);
+              setTab('sessions');
+            }}
+          />
+        )}
         {project && tab === 'screens' && <ScreensView api={api} project={project} days={days} />}
         {project && tab === 'funnel' && <FunnelView api={api} project={project} days={days} />}
       </main>

@@ -58,6 +58,7 @@ async function run(s: Scenario) {
       maxQueueSize: 1000,
       sessionTimeoutMs: 1800000,
       sensitiveScreens: [],
+      networkHosts: [],
       ...s.config,
       flushIntervalMs: 0,
     },
@@ -117,6 +118,15 @@ async function run(s: Scenario) {
         break;
       case 'layout':
         core.layout(st.viewport as never, st.nodes as never);
+        break;
+      case 'request':
+        core.request(st.method as string, st.url as string, st.status as number, st.duration_ms as number);
+        break;
+      case 'startup':
+        core.startup(st.duration_ms as number, st.start_kind as 'cold' | 'warm');
+        break;
+      case 'frames':
+        core.frames(st.frames as number, st.slow_frames as number, st.frozen_frames as number, st.duration_ms as number);
         break;
       case 'restart':
         // Process death: no flush, no persist-on-exit; only what is already in storage survives.

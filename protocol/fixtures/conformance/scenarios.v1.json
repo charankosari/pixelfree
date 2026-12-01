@@ -3477,5 +3477,341 @@
         }
       ]
     }
+  },
+  {
+    "name": "request_requires_diagnostics_and_allowlisted_host",
+    "config": {
+      "networkHosts": [
+        "api.shop.com",
+        "*.cdn.shop.com"
+      ]
+    },
+    "steps": [
+      {
+        "op": "set_consent",
+        "analytics": true,
+        "diagnostics": false,
+        "replay": false
+      },
+      {
+        "op": "request",
+        "method": "GET",
+        "url": "https://api.shop.com/v1/items",
+        "status": 200,
+        "duration_ms": 10
+      },
+      {
+        "op": "set_consent",
+        "analytics": false,
+        "diagnostics": true,
+        "replay": false
+      },
+      {
+        "op": "request",
+        "method": "GET",
+        "url": "https://api.shop.com/v2/users/12345/orders?token=abc&email=a@b.c",
+        "status": 200,
+        "duration_ms": 87
+      },
+      {
+        "op": "request",
+        "method": "GET",
+        "url": "https://evil.com/collect",
+        "status": 200,
+        "duration_ms": 10
+      },
+      {
+        "op": "request",
+        "method": "GET",
+        "url": "https://img.cdn.shop.com/p/9.jpg",
+        "status": 304,
+        "duration_ms": 5
+      },
+      {
+        "op": "request",
+        "method": "GET",
+        "url": "https://cdn.shop.com/p/9.jpg",
+        "status": 200,
+        "duration_ms": 10
+      },
+      {
+        "op": "request",
+        "method": "GET",
+        "url": "https://api.shop.com.evil.com/x",
+        "status": 200,
+        "duration_ms": 10
+      }
+    ],
+    "expect": {
+      "events": [
+        {
+          "type": "request_summary",
+          "purpose": "diagnostics",
+          "method": "GET",
+          "host": "api.shop.com",
+          "route": "/v2/users/:id/orders",
+          "status_class": 2,
+          "duration_ms": 87,
+          "screen_id": "$absent"
+        },
+        {
+          "type": "request_summary",
+          "host": "img.cdn.shop.com",
+          "route": "/p/9.jpg",
+          "status_class": 3
+        }
+      ]
+    }
+  },
+  {
+    "name": "request_route_templating_and_normalization",
+    "config": {
+      "networkHosts": [
+        "api.shop.com"
+      ]
+    },
+    "steps": [
+      {
+        "op": "set_consent",
+        "analytics": false,
+        "diagnostics": true,
+        "replay": false
+      },
+      {
+        "op": "request",
+        "method": "get",
+        "url": "https://api.shop.com",
+        "status": 200,
+        "duration_ms": 10
+      },
+      {
+        "op": "request",
+        "method": "POST",
+        "url": "https://API.Shop.com:8443/a/deadbeef12/b/cafe/decade",
+        "status": 200,
+        "duration_ms": 10
+      },
+      {
+        "op": "request",
+        "method": "PUT",
+        "url": "https://user:pw@api.shop.com/v1/items#frag",
+        "status": 200,
+        "duration_ms": 10
+      },
+      {
+        "op": "request",
+        "method": "DELETE",
+        "url": "https://api.shop.com/product/550e8400-e29b-41d4-a716-446655440000/reviews",
+        "status": 200,
+        "duration_ms": 10
+      },
+      {
+        "op": "request",
+        "method": "PATCH",
+        "url": "https://api.shop.com/search/hello%20world",
+        "status": 200,
+        "duration_ms": 10
+      },
+      {
+        "op": "request",
+        "method": "TRACE",
+        "url": "https://api.shop.com/u/john@x.com/a=b/x+y/c:d",
+        "status": 200,
+        "duration_ms": 10
+      },
+      {
+        "op": "request",
+        "method": "GET",
+        "url": "https://api.shop.com/1/2/3/4/5/6/7/8/9/10",
+        "status": 200,
+        "duration_ms": 10
+      },
+      {
+        "op": "request",
+        "method": "GET",
+        "url": "https://api.shop.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ok",
+        "status": 200,
+        "duration_ms": 10
+      },
+      {
+        "op": "request",
+        "method": "GET",
+        "url": "https://api.shop.com/x",
+        "status": 0,
+        "duration_ms": 1500
+      },
+      {
+        "op": "request",
+        "method": "GET",
+        "url": "https://api.shop.com/x",
+        "status": 404,
+        "duration_ms": 12.7
+      },
+      {
+        "op": "request",
+        "method": "GET",
+        "url": "https://api.shop.com/x",
+        "status": 503,
+        "duration_ms": 3
+      }
+    ],
+    "expect": {
+      "events": [
+        {
+          "method": "GET",
+          "route": "/",
+          "host": "api.shop.com"
+        },
+        {
+          "method": "POST",
+          "route": "/a/:id/b/cafe/decade",
+          "host": "api.shop.com"
+        },
+        {
+          "method": "PUT",
+          "route": "/v1/items",
+          "host": "api.shop.com"
+        },
+        {
+          "method": "DELETE",
+          "route": "/product/:id/reviews"
+        },
+        {
+          "method": "PATCH",
+          "route": "/search/:id"
+        },
+        {
+          "method": "OTHER",
+          "route": "/u/:id/:id/:id/:id"
+        },
+        {
+          "route": "/:id/:id/:id/:id/:id/:id/:id/:id/:rest"
+        },
+        {
+          "route": "/:id/ok"
+        },
+        {
+          "status_class": 0,
+          "duration_ms": 1500
+        },
+        {
+          "status_class": 4,
+          "duration_ms": 13
+        },
+        {
+          "status_class": 5
+        }
+      ]
+    }
+  },
+  {
+    "name": "startup_and_frames_carry_screen_only_with_analytics",
+    "config": {},
+    "steps": [
+      {
+        "op": "set_consent",
+        "analytics": true,
+        "diagnostics": true,
+        "replay": false
+      },
+      {
+        "op": "screen",
+        "screen_id": "home"
+      },
+      {
+        "op": "startup",
+        "duration_ms": 840,
+        "start_kind": "cold"
+      },
+      {
+        "op": "frames",
+        "frames": 120,
+        "slow_frames": 7,
+        "frozen_frames": 1,
+        "duration_ms": 2100
+      },
+      {
+        "op": "flush"
+      },
+      {
+        "op": "set_consent",
+        "analytics": false,
+        "diagnostics": true,
+        "replay": false
+      },
+      {
+        "op": "frames",
+        "frames": 60,
+        "slow_frames": 0,
+        "frozen_frames": 0,
+        "duration_ms": 1000
+      }
+    ],
+    "expect": {
+      "events": [
+        {
+          "type": "session_start"
+        },
+        {
+          "type": "screen_view"
+        },
+        {
+          "type": "startup_summary",
+          "purpose": "diagnostics",
+          "duration_ms": 840,
+          "start_kind": "cold",
+          "screen_id": "home"
+        },
+        {
+          "type": "frame_summary",
+          "purpose": "diagnostics",
+          "screen_id": "home",
+          "frames": 120,
+          "slow_frames": 7,
+          "frozen_frames": 1,
+          "duration_ms": 2100
+        }
+      ]
+    }
+  },
+  {
+    "name": "diagnostics_revoke_purges_performance_events",
+    "config": {
+      "networkHosts": [
+        "api.shop.com"
+      ]
+    },
+    "steps": [
+      {
+        "op": "set_consent",
+        "analytics": false,
+        "diagnostics": true,
+        "replay": false
+      },
+      {
+        "op": "request",
+        "method": "GET",
+        "url": "https://api.shop.com/a",
+        "status": 200,
+        "duration_ms": 10
+      },
+      {
+        "op": "startup",
+        "duration_ms": 500,
+        "start_kind": "cold"
+      },
+      {
+        "op": "set_consent",
+        "analytics": false,
+        "diagnostics": false,
+        "replay": false
+      },
+      {
+        "op": "flush"
+      }
+    ],
+    "expect": {
+      "events": []
+    }
   }
 ]

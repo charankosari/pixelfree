@@ -16,6 +16,7 @@ import 'config.dart';
 import 'consent.dart';
 import 'interfaces.dart';
 import 'layout.dart';
+import 'network.dart';
 import 'queue.dart';
 import 'validator.dart';
 
@@ -311,6 +312,66 @@ class AnalyticsCore {
           if (props != null) 'props': Map<String, Object?>.of(props),
         });
       });
+
+  /// Whether a request to [url] would be summarized: `diagnostics` consent
+  /// is granted and the URL's host is on [AnalyticsConfig.networkHosts].
+  /// Cheap; bindings call it before timing a request.
+  bool wantsRequest(String url) {
+    try {
+      if (_disposed || !_consent.diagnostics || config.networkHosts.isEmpty) {
+        return false;
+      }
+      final host = hostOf(url);
+      return host != null && hostAllowed(host, config.networkHosts);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// HTTP request summary (protocol §4d). Only for allowlisted hosts; the
+  /// URL is reduced here to host + route template (never the raw URL,
+  /// query or fragment). [status] 0 = network error / no response.
+  void request(String method, String url, int status, num durationMs) =>
+      _guard('request', () {
+        if (!wantsRequest(url)) return;
+        final st = status ~/ 100;
+        _emit('request_summary', 'diagnostics', <String, Object?>{
+          'method': normalizeMethod(method),
+          'host': hostOf(url),
+          'route': templateRoute(url),
+          'status_class': st >= 1 && st <= 5 ? st : 0,
+          'duration_ms': _durationMs(durationMs),
+        });
+      });
+
+  /// Time to first screen (protocol §4d), [startKind] `cold` or `warm`.
+  /// Needs `diagnostics` consent.
+  void startup(num durationMs, String startKind) => _guard('startup', () {
+        if (!_consent.diagnostics) return;
+        _emit('startup_summary', 'diagnostics', <String, Object?>{
+          'duration_ms': _durationMs(durationMs),
+          'start_kind': startKind,
+        });
+      });
+
+  /// Frame statistics for the current screen visit (protocol §4d). Needs
+  /// `diagnostics` consent, and — because the event requires a screen —
+  /// `analytics` consent and a known current screen.
+  void frames(int frames, int slowFrames, int frozenFrames, num durationMs) =>
+      _guard('frames', () {
+        if (!_consent.diagnostics) return;
+        if (!_consent.analytics || _currentScreen == null) return;
+        _emit('frame_summary', 'diagnostics', <String, Object?>{
+          'frames': frames,
+          'slow_frames': slowFrames,
+          'frozen_frames': frozenFrames,
+          'duration_ms': _durationMs(durationMs),
+        });
+      });
+
+  /// Whole milliseconds, never negative (non-finite values fail validation).
+  static Object _durationMs(num v) =>
+      v.isFinite ? max(0, v.round()) : v;
 
   /// Records an error *kind*. Never pass messages or stack traces.
   void captureError(String errorType, {required bool handled}) =>

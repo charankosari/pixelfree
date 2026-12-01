@@ -82,6 +82,14 @@ export function validateEvent(e: AnalyticsEvent): string | null {
   if (e.sensitive !== undefined && typeof e.sensitive !== 'boolean') return 'sensitive';
   if (e.viewport !== undefined && !validateViewport(e.viewport)) return 'viewport';
   if (e.nodes !== undefined && !validateNodes(e.nodes)) return 'nodes';
+  if (e.method !== undefined && !['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'OTHER'].includes(e.method)) return 'method';
+  if (e.host !== undefined && !(typeof e.host === 'string' && /^[a-z0-9.-]{1,253}$/.test(e.host))) return 'host';
+  if (e.route !== undefined && !(typeof e.route === 'string' && /^\/[A-Za-z0-9_.:/-]{0,127}$/.test(e.route))) return 'route';
+  if (e.status_class !== undefined && !(Number.isInteger(e.status_class) && e.status_class >= 0 && e.status_class <= 5)) return 'status_class';
+  if (e.start_kind !== undefined && e.start_kind !== 'cold' && e.start_kind !== 'warm') return 'start_kind';
+  for (const f of ['frames', 'slow_frames', 'frozen_frames'] as const) {
+    if (e[f] !== undefined && !isNonNegInt(e[f])) return f;
+  }
 
   switch (e.type) {
     case 'screen_view':
@@ -105,6 +113,18 @@ export function validateEvent(e: AnalyticsEvent): string | null {
     case 'layout_keyframe':
       if (e.screen_id === undefined || e.viewport === undefined || e.nodes === undefined) return 'layout_fields_required';
       if (e.purpose !== 'replay') return 'purpose';
+      break;
+    case 'request_summary':
+      if (e.method === undefined || e.host === undefined || e.route === undefined || e.status_class === undefined || e.duration_ms === undefined) return 'request_fields_required';
+      if (e.purpose !== 'diagnostics') return 'purpose';
+      break;
+    case 'startup_summary':
+      if (e.duration_ms === undefined || e.start_kind === undefined) return 'startup_fields_required';
+      if (e.purpose !== 'diagnostics') return 'purpose';
+      break;
+    case 'frame_summary':
+      if (e.screen_id === undefined || e.frames === undefined || e.slow_frames === undefined || e.frozen_frames === undefined || e.duration_ms === undefined) return 'frame_fields_required';
+      if (e.purpose !== 'diagnostics') return 'purpose';
       break;
     case 'session_start':
     case 'app_foreground':

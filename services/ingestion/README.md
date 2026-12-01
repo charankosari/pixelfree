@@ -50,6 +50,7 @@ cargo clippy --all-targets -- -D warnings
 | `RATE_LIMIT_PER_SEC` | `200` | Token-bucket refill per project key (requests/s). `0` disables. |
 | `RATE_LIMIT_BURST` | `1000` | Bucket capacity per project key. |
 | `KEY_CACHE_TTL_SECS` | `30` | In-memory cache of project-key lookups (positive and negative). |
+| `HEATMAP_MIN_SESSIONS` | `5` | Privacy threshold for `/heatmap`: below this many distinct sessions with coordinate taps on the screen, cells and targets are withheld (`"suppressed": true`). |
 | `RUST_LOG` | `info,tower_http=info` | `tracing` filter. |
 | `LOG_FORMAT` | text | `json` for structured JSON logs. |
 
@@ -115,6 +116,8 @@ T='Authorization: Bearer dev-admin-token'; P=00000000-0000-4000-8000-00000000000
 | `GET /projects/{id}/sessions/{session_id}/events` | `{session_id, events:[…]}` ordered by `seq`; 404 if empty |
 | `GET /projects/{id}/screens?days=7` | `{days, screens:[{screen_id,views,unique_sessions,avg_time_on_screen_ms}]}` |
 | `POST /projects/{id}/funnel` | see below |
+| `GET /projects/{id}/heatmap?screen_id=home&days=7` | tap heatmap of one screen, see below |
+| `GET /projects/{id}/issues?days=7` | suspected rage taps / dead taps, see below |
 
 ```sh
 curl -s -H "$T" localhost:8080/v1/admin/projects
@@ -127,6 +130,83 @@ curl -s -H "$T" -H 'Content-Type: application/json' localhost:8080/v1/admin/proj
   "steps":[{"type":"screen_view","screen_id":"home"},{"type":"custom","name":"add_to_cart"}],
   "window_ms":1800000,"days":7}'
 # {"window_ms":1800000,"days":7,"steps":[{"index":0,"step":{...},"sessions":12},{"index":1,"step":{...},"sessions":5}]}
+```
+
+### Heatmap — `GET /projects/{id}/heatmap?screen_id=<ident>&days=7`
+
+`screen_id` is required and must match the protocol identifier pattern
+`^[A-Za-z0-9_.:/-]{1,128}$` (else **400**); `days` 1..90, default 7.
+
+```sh
+curl -s -H "$T" "localhost:8080/v1/admin/projects/$P/heatmap?screen_id=home&days=7"
+```
+```json
+{ "screen_id": "home", "days": 7, "grid": {"cols": 12, "rows": 24},
+  "total_taps": 93, "sessions": 41, "min_sessions": 5, "suppressed": false,
+  "cells": [{"c": 5, "r": 7, "n": 12}],
+  "targets": [{"target_id": "product_card_1", "taps": 30, "sessions": 22}],
+  "keyframe": {"viewport": {"w": 411.4, "h": 817.5}, "nodes": [ ... ]} }
+```
+
+- **Cells**: `tap` events on the screen that carry both normalized `x` and `y` (only sent
+  with replay consent), binned on a fixed 12 × 24 grid:
+  `c = min(11, floor(x·12))`, `r = min(23, floor(y·24))` (also clamped at 0). Only
+  non-empty cells are listed, ordered by `r`, `c`.
+- `total_taps` / `sessions`: coordinate taps on the screen and the distinct sessions they
+  come from.
+- **Privacy threshold**: if `sessions < min_sessions` (`HEATMAP_MIN_SESSIONS`, default 5)
+  the response has `"suppressed": true` and empty `cells` **and** `targets` (the counts are
+  still returned). The server does not even run the cell/target queries in that case.
+- **Targets**: all taps on the screen, with or without coordinates, grouped by `target_id`
+  (including auto-captured ids such as `auto:c3r12`), top 50 by `taps`.
+- **Keyframe**: the latest `layout_keyframe` (by `server_ts`) of that screen in the window,
+  parsed from the stored `layout` JSON, or `null`. Use it to draw the wireframe under the
+  heatmap (node boxes are normalized like the tap coordinates).
+
+### UX issues — `GET /projects/{id}/issues?days=7`
+
+Both lists are **suspected** issues from simple heuristics on the device clock
+(`client_ts`, ties broken by `seq`); they point at candidates to look at, not proof.
+
+```sh
+curl -s -H "$T" "localhost:8080/v1/admin/projects/$P/issues?days=7"
+```
+```json
+{ "days": 7,
+  "rage_taps": [{"screen_id": "home", "target_id": "buy", "occurrences": 2, "sessions": 2,
+                 "example_sessions": ["<session uuid>", "<session uuid>"]}],
+  "dead_taps": [{"screen_id": "home", "target_id": "buy", "taps": 10, "dead": 10,
+                 "dead_ratio": 1.0, "sessions": 3, "example_sessions": ["<session uuid>"]}] }
+```
+
+- **Rage tap (suspected)**: within one session, taps on the same `(screen_id, target_id)`
+  where some 3 *consecutive* taps (ordered by `client_ts`, `seq`) span ≤ 1000 ms
+  (the first and third tap are at most 1 s apart). Reported per `(screen_id, target_id)`:
+  `occurrences` = number of sessions with at least one such burst (equal to `sessions`),
+  `example_sessions` = up to 3 of them, newest first (by the session's last tap on that
+  target). Sorted by `sessions` desc, top 50.
+- **Dead tap (suspected)**: a tap with no *response* event in the same session within
+  2000 ms after it (a response exactly 2000 ms later still counts). Response events are all
+  types except `tap`, `app_background` and `app_foreground` (i.e. `screen_view`, `custom`,
+  `scroll_summary`, `layout_keyframe`, `error_summary`, `session_start`). Reported per
+  `(screen_id, target_id)` with ≥ 3 taps in the window and ≥ 1 dead tap: `taps`, `dead`,
+  `dead_ratio = dead / taps` (3 decimals), `sessions` with ≥ 1 dead tap, `example_sessions`
+  (≤ 3, newest first by the latest dead tap). Sorted by `dead` desc, top 50.
+- `screen_id` is `null` for taps recorded without a current screen.
+- Both use only events whose `server_ts` falls in the selected UTC days, so sessions that
+  straddle the window start are evaluated on their in-window part.
+
+The SQL lives in [`src/sql/`](src/sql) and is embedded with `include_str!`.
+[`tests/issues_sql_check.sh`](tests/issues_sql_check.sh) runs those exact files against a
+live ClickHouse (not part of `cargo test`): it inserts synthetic sessions (a rage burst,
+taps spread over 5 s, dead taps, a tap answered by a `screen_view` after 500 ms, a
+response exactly at 2000 ms, an SDK-retry duplicate) under a random temporary
+`project_id`, diffs the results against the expected rows and deletes that project's rows
+again.
+
+```sh
+docker compose -f infra/docker-compose.yml up -d clickhouse
+bash services/ingestion/tests/issues_sql_check.sh   # ... ALL SQL CHECKS PASSED
 ```
 
 Metric definitions:

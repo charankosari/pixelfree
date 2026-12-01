@@ -21,7 +21,7 @@ use crate::store::{DayStats, FunnelStep};
 const MAX_DAYS: u32 = 90;
 const MAX_FUNNEL_STEPS: usize = 10;
 const MAX_WINDOW_MS: u64 = 90 * 24 * 3600 * 1000;
-const EVENT_TYPES: [&str; 8] = [
+const EVENT_TYPES: [&str; 12] = [
     "session_start",
     "app_foreground",
     "app_background",
@@ -30,6 +30,10 @@ const EVENT_TYPES: [&str; 8] = [
     "scroll_summary",
     "custom",
     "error_summary",
+    "layout_keyframe",
+    "request_summary",
+    "startup_summary",
+    "frame_summary",
 ];
 
 // ------------------------------------------------------------------ auth
@@ -245,6 +249,92 @@ pub async fn funnel(
         })
         .collect();
     Ok(Json(json!({ "window_ms": window_ms, "days": days, "steps": results })).into_response())
+}
+
+// ------------------------------------------------------------------ heatmap / issues
+
+/// Fixed heatmap grid (see `src/sql/heatmap_cells.sql`).
+const GRID_COLS: u32 = 12;
+const GRID_ROWS: u32 = 24;
+
+#[derive(Deserialize)]
+pub struct HeatmapQuery {
+    screen_id: Option<String>,
+    days: Option<u32>,
+}
+
+/// `GET /projects/{id}/heatmap?screen_id=<ident>&days=7`: taps on one screen
+/// binned on a 12 x 24 grid. Cells and targets are withheld (`suppressed`)
+/// when fewer than `HEATMAP_MIN_SESSIONS` sessions contributed coordinate taps.
+pub async fn heatmap(
+    State(st): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(q): Query<HeatmapQuery>,
+) -> Result<Response, ApiError> {
+    let id = project_id(&st, &id).await?;
+    let screen_id = q.screen_id.filter(|s| is_ident(s)).ok_or_else(|| {
+        ApiError::bad_request("screen_id is required and must be a valid identifier")
+    })?;
+    let days = days_param(q.days)?;
+    let min_sessions = st.heatmap_min_sessions;
+    let mut data = st
+        .analytics
+        .heatmap(id, &screen_id, from_date(days), min_sessions)
+        .await?;
+    // Enforced here as well, whatever the store returned.
+    let suppressed = data.sessions < min_sessions;
+    if suppressed {
+        data.cells.clear();
+        data.targets.clear();
+    }
+    Ok(Json(json!({
+        "screen_id": screen_id,
+        "days": days,
+        "grid": { "cols": GRID_COLS, "rows": GRID_ROWS },
+        "total_taps": data.total_taps,
+        "sessions": data.sessions,
+        "min_sessions": min_sessions,
+        "suppressed": suppressed,
+        "cells": data.cells,
+        "targets": data.targets,
+        "keyframe": data.keyframe,
+    }))
+    .into_response())
+}
+
+/// `GET /projects/{id}/issues?days=7`: suspected rage taps and dead taps.
+pub async fn performance(
+    State(st): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(q): Query<DaysQuery>,
+) -> Result<Response, ApiError> {
+    let id = project_id(&st, &id).await?;
+    let days = days_param(q.days)?;
+    let p = st.analytics.performance(id, from_date(days)).await?;
+    Ok(Json(json!({
+        "days": days,
+        "requests": p.requests,
+        "startup": p.startup,
+        "frames": p.frames,
+        "errors": p.errors,
+    }))
+    .into_response())
+}
+
+pub async fn issues(
+    State(st): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(q): Query<DaysQuery>,
+) -> Result<Response, ApiError> {
+    let id = project_id(&st, &id).await?;
+    let days = days_param(q.days)?;
+    let issues = st.analytics.issues(id, from_date(days)).await?;
+    Ok(Json(json!({
+        "days": days,
+        "rage_taps": issues.rage_taps,
+        "dead_taps": issues.dead_taps,
+    }))
+    .into_response())
 }
 
 fn validate_steps(steps: &[FunnelStep]) -> Result<(), ApiError> {
