@@ -48,7 +48,8 @@ async function run(s: Scenario) {
   let clock = START;
   let networkOk = true;
   const accepted: Batch[] = [];
-  const core = new AnalyticsCore(
+  const storage = memoryStorage();
+  const create = () => new AnalyticsCore(
     {
       projectKey: 'pk_test_conformance',
       endpoint: 'http://test.invalid',
@@ -66,13 +67,14 @@ async function run(s: Scenario) {
         accepted.push(JSON.parse(JSON.stringify(b)));
         return { status: 202 };
       },
-      storage: memoryStorage(),
+      storage,
       device: { platform: 'android', osVersion: '15', uiToolkit: 'react_native', formFactor: 'phone' },
       sdk: { name: 'pixelfree-js-core', version: '0.0.0-test' },
       now: () => clock,
       timers: { setTimeout: () => 0, clearTimeout: () => undefined },
     },
   );
+  let core = create();
   await core.init();
 
   for (const st of s.steps) {
@@ -112,6 +114,13 @@ async function run(s: Scenario) {
         break;
       case 'reset':
         core.reset();
+        break;
+      case 'restart':
+        // Process death: no flush, no persist-on-exit; only what is already in storage survives.
+        await core.idle();
+        core.dispose();
+        core = create();
+        await core.init();
         break;
       default:
         throw new Error(`unknown op ${st.op}`);

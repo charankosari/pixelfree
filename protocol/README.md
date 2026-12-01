@@ -138,3 +138,15 @@ While the current screen is sensitive:
 4. Flush when the queue has ≥ `flush_at` events (default 20), every `flush_interval_ms`
    (default 15 000), and on `app_background`.
 5. Never block the UI thread on I/O.
+6. **The unsent queue survives process death.** The SDK persists queued events (each with
+   the `anon_id` it was captured under, and the `batch_id` of a batch awaiting retry) to
+   app-private storage under one key. Writes are:
+   - **immediate** on `app_background`, on any consent change, on `reset()`, and after a
+     batch is acknowledged or dropped (so a kill right after a send never resends it);
+   - **debounced** (≤ 1 s) after other enqueues.
+   On `init()` the stored queue is loaded *before* any new event is captured, then filtered
+   with the stored consent (purposes no longer granted are discarded), capped to
+   `max_queue_size` (oldest dropped), and delivered with its original event ids, so the
+   server deduplicates anything that was in flight when the process died.
+   Persisted events are never re-validated against changed config and never re-sequenced.
+7. Persistence is best-effort: if storage fails the SDK keeps working in memory.

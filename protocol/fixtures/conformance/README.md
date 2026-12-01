@@ -26,9 +26,10 @@
    | `network` | `mode`: `ok` \| `fail` | mock transport answers 202 / 503 from now on |
    | `flush` | — | `flush()` and await it |
    | `reset` | — | `reset()` |
+   | `restart` | — | simulate process death: wait for idle, drop the instance **without** flushing, then create a new instance with the **same storage**, same config and the same fake clock, and `await init()` |
 
-   After **every** step the runner waits until any send triggered by that step
-   (e.g. `flushAt` reached, `background`) has completed.
+   After **every** step the runner waits until any send **and any storage write**
+   triggered by that step (e.g. `flushAt` reached, `background`) has completed.
 3. After the last step, performs a final `flush()` **with the network forced to `ok`**.
 4. Asserts on the batches the mock transport **accepted** (202), in order:
    - `expect.events` — the concatenated events, in order. Each expected object is a

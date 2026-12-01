@@ -16,6 +16,9 @@ import {
 
 const KEY_CONSENT = 'pixelfree.consent';
 const KEY_ANON = 'pixelfree.anon_id';
+const KEY_QUEUE = 'pixelfree.queue';
+const QUEUE_FORMAT = 1;
+const PERSIST_DEBOUNCE_MS = 1000;
 const PROTOCOL_MAX_BATCH = 500;
 const MAX_BACKOFF_MS = 5 * 60 * 1000;
 const DEFAULT_RETRY_AFTER_MS = 60 * 1000;
@@ -30,6 +33,13 @@ interface PendingBatch {
   batchId: string;
   anonId: string;
   ids: Set<string>;
+}
+
+/** On-disk queue format (protocol §7.6). */
+interface StoredQueue {
+  v: number;
+  entries: { e: AnalyticsEvent; a: string }[];
+  pending?: { b: string; a: string; ids: string[] } | null;
 }
 
 type EventInput = Omit<AnalyticsEvent, 'id' | 'session_id' | 'seq' | 'ts' | 'purpose'>;
@@ -94,6 +104,9 @@ export class AnalyticsCore {
   private notBefore = 0;
   private retryTimer: unknown = null;
   private intervalTimer: unknown = null;
+  private persistTimer: unknown = null;
+  private writeChain: Promise<void> = Promise.resolve();
+  private writesInFlight = 0;
 
   constructor(config: AnalyticsConfig, private readonly deps: CoreDeps) {
     this.cfg = {
@@ -123,11 +136,19 @@ export class AnalyticsCore {
   async init(): Promise<void> {
     if (this.initialized) return;
     let stored: Consent | null = null;
+    let storedQueue: StoredQueue | null = null;
     try {
-      const [rawConsent, rawAnon] = await Promise.all([
+      const [rawConsent, rawAnon, rawQueue] = await Promise.all([
         this.deps.storage.getItem(KEY_CONSENT),
         this.deps.storage.getItem(KEY_ANON),
+        this.deps.storage.getItem(KEY_QUEUE),
       ]);
+      // Parsed independently: a corrupted queue must never cost the user's consent decision.
+      try {
+        storedQueue = rawQueue ? (JSON.parse(rawQueue) as StoredQueue) : null;
+      } catch (err) {
+        this.log('stored queue unreadable; discarded', err);
+      }
       if (rawAnon) this.anonId = rawAnon;
       if (rawConsent) {
         const c = JSON.parse(rawConsent) as Partial<Consent>;
@@ -139,13 +160,51 @@ export class AnalyticsCore {
     this.initialized = true;
     const next = this.pendingConsent ?? stored;
     this.pendingConsent = null;
+    // Restore unsent events first so they stay ahead of anything captured now.
+    if (storedQueue) this.restoreQueue(storedQueue, next ?? NO_CONSENT);
     if (next) this.applyConsent(next, next !== stored);
   }
 
+  private restoreQueue(stored: StoredQueue, consent: Consent): void {
+    if (!stored || stored.v !== QUEUE_FORMAT || !Array.isArray(stored.entries)) return;
+    const replay = consent.analytics && consent.replay;
+    let dropped = 0;
+    for (const item of stored.entries) {
+      const e = item?.e;
+      if (!e || typeof item.a !== 'string' || typeof e.id !== 'string') {
+        dropped++;
+        continue;
+      }
+      const allowed =
+        e.purpose === 'diagnostics' ? consent.diagnostics : e.purpose === 'replay' ? replay : consent.analytics;
+      if (!allowed) {
+        dropped++;
+        continue;
+      }
+      if (!replay) {
+        delete e.x;
+        delete e.y;
+      }
+      this.queue.push({ event: e, anonId: item.a });
+    }
+    while (this.queue.length > this.cfg.maxQueueSize) {
+      this.queue.shift();
+      this.stats.droppedOverflow++;
+    }
+    const p = stored.pending;
+    if (p && typeof p.b === 'string' && Array.isArray(p.ids)) {
+      const ids = new Set(p.ids.filter((id) => this.queue.some((q) => q.event.id === id)));
+      if (ids.size > 0) this.pending = { batchId: p.b, anonId: p.a, ids };
+    }
+    if (dropped > 0) this.persistQueue(true);
+  }
+
+  /** Stops timers. Does not flush or persist (a process kill does neither). */
   dispose(): void {
     this.disposed = true;
     this.clearTimer('retryTimer');
     this.clearTimer('intervalTimer');
+    this.clearTimer('persistTimer');
   }
 
   // ───────────────────────── public API ─────────────────────────
@@ -229,6 +288,7 @@ export class AnalyticsCore {
         this.emit({ type: 'app_background', foreground_ms: Math.max(0, t - this.fgAnchor) }, 'analytics');
       }
       this.kick(true);
+      this.persistQueue(true);
     });
   }
 
@@ -258,6 +318,7 @@ export class AnalyticsCore {
       this.session = null;
       this.lastEmittedScreen = null;
       if (this.consent.analytics) this.startSession(false);
+      this.persistQueue(true);
     });
   }
 
@@ -276,8 +337,12 @@ export class AnalyticsCore {
   }
 
   /** Resolves when no delivery is in flight. */
+  /** Resolves when no delivery and no storage write is in flight. */
   async idle(): Promise<void> {
-    while (this.inflight) await this.inflight;
+    while (this.inflight || this.writesInFlight > 0) {
+      if (this.inflight) await this.inflight;
+      await this.writeChain;
+    }
   }
 
   queueSize(): number {
@@ -321,6 +386,7 @@ export class AnalyticsCore {
       this.clearTimer('intervalTimer');
       this.clearTimer('retryTimer');
     }
+    this.persistQueue(true);
   }
 
   private startSession(fromForeground: boolean): void {
@@ -399,6 +465,7 @@ export class AnalyticsCore {
       this.stats.droppedOverflow++;
     }
     if (this.queue.length >= this.cfg.flushAt) this.kick(false);
+    this.persistQueue(false);
     return true;
   }
 
@@ -525,6 +592,44 @@ export class AnalyticsCore {
 
   private remove(ids: Set<string>): void {
     this.queue = this.queue.filter((e) => !ids.has(e.event.id));
+    // Immediate: a kill right after an acknowledged send must not resend it.
+    this.persistQueue(true);
+  }
+
+  // ───────────────────────── persistence ─────────────────────────
+
+  /** Saves the unsent queue. `immediate` for lifecycle/consent changes, otherwise debounced. */
+  private persistQueue(immediate: boolean): void {
+    if (this.disposed || !this.initialized) return;
+    if (!immediate) {
+      if (this.persistTimer === null) {
+        this.persistTimer = this.timers.setTimeout(() => {
+          this.persistTimer = null;
+          this.persistQueue(true);
+        }, PERSIST_DEBOUNCE_MS);
+      }
+      return;
+    }
+    this.clearTimer('persistTimer');
+    const snapshot: StoredQueue = {
+      v: QUEUE_FORMAT,
+      entries: this.queue.map((q) => ({ e: q.event, a: q.anonId })),
+      pending: this.pending ? { b: this.pending.batchId, a: this.pending.anonId, ids: [...this.pending.ids] } : null,
+    };
+    let json: string;
+    try {
+      json = JSON.stringify(snapshot);
+    } catch (err) {
+      this.log('queue serialize failed', err);
+      return;
+    }
+    this.writesInFlight++;
+    this.writeChain = this.writeChain
+      .then(() => this.deps.storage.setItem(KEY_QUEUE, json))
+      .catch((err) => this.log('queue persist failed', err))
+      .finally(() => {
+        this.writesInFlight--;
+      });
   }
 
   // ───────────────────────── timers & utils ─────────────────────────
@@ -549,7 +654,7 @@ export class AnalyticsCore {
     this.intervalTimer = this.timers.setTimeout(tick, this.cfg.flushIntervalMs);
   }
 
-  private clearTimer(which: 'retryTimer' | 'intervalTimer'): void {
+  private clearTimer(which: 'retryTimer' | 'intervalTimer' | 'persistTimer'): void {
     if (this[which] !== null) {
       this.timers.clearTimeout(this[which]);
       this[which] = null;

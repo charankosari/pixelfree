@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { gzipSync } from 'fflate';
 import {
   AnalyticsCore,
   createFetchTransport,
@@ -18,6 +19,8 @@ export const SDK_VERSION = '0.1.0';
 export interface ReactNativeAnalyticsConfig extends AnalyticsConfig {
   /** Report uncaught JS errors (type name only) when diagnostics consent is granted. Default true. */
   captureErrors?: boolean;
+  /** Gzip request bodies ≥ 1 KB. Default true. */
+  gzip?: boolean;
   /** Overrides for tests or custom platforms. */
   transport?: Transport;
   storage?: KeyValueStorage;
@@ -68,7 +71,14 @@ export class Pixelfree {
 
   constructor(config: ReactNativeAnalyticsConfig) {
     this.core = new AnalyticsCore(config, {
-      transport: config.transport ?? createFetchTransport({ endpoint: config.endpoint, projectKey: config.projectKey }),
+      transport:
+        config.transport ??
+        createFetchTransport({
+          endpoint: config.endpoint,
+          projectKey: config.projectKey,
+          // Hermes has no CompressionStream; fflate is pure JS (~8 KB).
+          compress: config.gzip === false ? undefined : (d) => gzipSync(d, { level: 6 }),
+        }),
       storage: config.storage ?? asyncStorageAdapter,
       device: detectDevice(),
       sdk: { name: SDK_NAME, version: SDK_VERSION },

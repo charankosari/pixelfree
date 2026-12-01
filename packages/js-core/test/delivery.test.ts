@@ -75,7 +75,10 @@ describe('delivery', () => {
     await core.flush();
     expect(sent).toHaveLength(3);
     expect(new Set(sent.map((b) => b.batch_id)).size).toBe(1);
-    expect(timers.map((t) => t.ms)).toEqual([1000, 2000]);
+    // 1000 ms timers include the queue-persist debounce; the backoff sequence is 1000 then 2000.
+    const ms = timers.map((t) => t.ms);
+    expect(ms.filter((m) => m !== 1000)).toEqual([2000]);
+    expect(ms.indexOf(2000)).toBeGreaterThan(ms.indexOf(1000));
   });
 
   it('automatic flush is suppressed during backoff', async () => {
