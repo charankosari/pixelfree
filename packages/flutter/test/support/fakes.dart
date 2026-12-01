@@ -34,8 +34,7 @@ class FakeTransport implements Transport {
     inFlight++;
     maxInFlight = max(maxInFlight, inFlight);
     try {
-      final copy =
-          jsonDecode(jsonEncode(batch)) as Map<String, dynamic>;
+      final copy = jsonDecode(jsonEncode(batch)) as Map<String, dynamic>;
       attempts.add(copy);
       final g = gate;
       if (g != null) await g.future;
@@ -54,7 +53,8 @@ class FakeTransport implements Transport {
 
   List<Map<String, dynamic>> get acceptedEvents => <Map<String, dynamic>>[
         for (final b in accepted)
-          for (final e in b['events'] as List<dynamic>) e as Map<String, dynamic>,
+          for (final e in b['events'] as List<dynamic>)
+            e as Map<String, dynamic>,
       ];
 }
 
@@ -78,6 +78,7 @@ AnalyticsConfig testConfig({
   int maxBatchSize = 500,
   int sessionTimeoutMs = 1800000,
   Set<String> sensitiveScreens = const <String>{},
+  List<String> networkHosts = const <String>[],
 }) =>
     AnalyticsConfig(
       projectKey: 'pk_test_conformance',
@@ -89,6 +90,7 @@ AnalyticsConfig testConfig({
       maxBatchSize: maxBatchSize,
       sessionTimeoutMs: sessionTimeoutMs,
       sensitiveScreens: sensitiveScreens,
+      networkHosts: networkHosts,
     );
 
 class Harness {

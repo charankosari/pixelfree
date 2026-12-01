@@ -80,11 +80,8 @@ String _templateSegment(String seg) {
 String templateRoute(String url) {
   final m = _urlRe.firstMatch(url);
   final path = m != null ? m.group(2)! : url.split(_queryOrFragment).first;
-  var segs = path
-      .split('/')
-      .where((s) => s.isNotEmpty)
-      .map(_templateSegment)
-      .toList();
+  var segs =
+      path.split('/').where((s) => s.isNotEmpty).map(_templateSegment).toList();
   var rest = false;
   if (segs.length > kMaxRouteSegments) {
     segs = segs.sublist(0, kMaxRouteSegments);

@@ -103,14 +103,18 @@ class EventQueue {
     final head = _items.first;
     final existing = head.batchId;
     if (existing != null) {
-      final entries =
-          _items.takeWhile((e) => e.batchId == existing).toList(growable: false);
+      final entries = _items
+          .takeWhile((e) => e.batchId == existing)
+          .toList(growable: false);
       return PendingBatch(existing, head.anonId, entries);
     }
-    final max = maxBatchSize < 1 ? 1 : (maxBatchSize > 500 ? 500 : maxBatchSize);
+    final max =
+        maxBatchSize < 1 ? 1 : (maxBatchSize > 500 ? 500 : maxBatchSize);
     final entries = <QueuedEvent>[];
     for (final e in _items) {
-      if (e.batchId != null || e.anonId != head.anonId || entries.length >= max) {
+      if (e.batchId != null ||
+          e.anonId != head.anonId ||
+          entries.length >= max) {
         break;
       }
       entries.add(e);

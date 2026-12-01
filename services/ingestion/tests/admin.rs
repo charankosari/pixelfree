@@ -409,3 +409,47 @@ async fn issues_shape_and_auth() {
             .all(|(name, id)| name == "issues" && *id == DEMO_PROJECT)
     );
 }
+
+#[tokio::test]
+async fn performance_shape_and_auth() {
+    use pixelfree_server::store::{ErrorStats, PerformanceReport, RequestStats, StartupStats};
+    let h = harness();
+    let path = format!("/v1/admin/projects/{DEMO_PROJECT}/performance?days=7");
+    assert_eq!(send(&h.app, get(&path, None)).await.0, 401);
+    *h.analytics.performance.lock().unwrap() = PerformanceReport {
+        requests: vec![RequestStats {
+            method: "GET".into(),
+            host: "api.shop.com".into(),
+            route: "/v1/orders/:id".into(),
+            count: 4,
+            error_rate: 0.25,
+            p50_ms: 80.0,
+            p95_ms: 410.0,
+        }],
+        startup: StartupStats {
+            count: 2,
+            p50_ms: Some(840.0),
+            p95_ms: Some(1200.0),
+        },
+        frames: vec![],
+        errors: vec![ErrorStats {
+            error_type: "TypeError".into(),
+            count: 3,
+            sessions: 2,
+            handled_ratio: 0.667,
+        }],
+    };
+    let (status, resp) = send(&h.app, get(&path, Some(ADMIN))).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        json_body(resp).await,
+        json!({
+            "days": 7,
+            "requests": [{"method": "GET", "host": "api.shop.com", "route": "/v1/orders/:id", "count": 4,
+                          "error_rate": 0.25, "p50_ms": 80.0, "p95_ms": 410.0}],
+            "startup": {"count": 2, "p50_ms": 840.0, "p95_ms": 1200.0},
+            "frames": [],
+            "errors": [{"error_type": "TypeError", "count": 3, "sessions": 2, "handled_ratio": 0.667}]
+        })
+    );
+}

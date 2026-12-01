@@ -23,7 +23,8 @@ Map<String, Object?> _kf([Map<String, Object?> over = const {}]) =>
       ...over,
     };
 
-Map<String, Object?> _base(String type, [Map<String, Object?> extra = const {}]) =>
+Map<String, Object?> _base(String type,
+        [Map<String, Object?> extra = const {}]) =>
     <String, Object?>{
       'id': _id,
       'type': type,
@@ -40,7 +41,8 @@ Map<String, Object?> _base(String type, [Map<String, Object?> extra = const {}])
 
 void main() {
   group('validateEvent accepts', () {
-    test('session_start', () => expect(validateEvent(_base('session_start')), isNull));
+    test('session_start',
+        () => expect(validateEvent(_base('session_start')), isNull));
     test('screen_view with all optionals', () {
       expect(
           validateEvent(_base('screen_view', {
@@ -52,7 +54,9 @@ void main() {
           isNull);
     });
     test('tap with coordinates on the edges', () {
-      expect(validateEvent(_base('tap', {'target_id': 'buy', 'x': 0, 'y': 1.0})), isNull);
+      expect(
+          validateEvent(_base('tap', {'target_id': 'buy', 'x': 0, 'y': 1.0})),
+          isNull);
     });
     test('scroll_summary', () {
       expect(
@@ -67,7 +71,10 @@ void main() {
         'none': null,
         'label': 'x' * 128,
       };
-      expect(validateEvent(_base('custom', {'name': 'add_to_cart', 'props': props})), isNull);
+      expect(
+          validateEvent(
+              _base('custom', {'name': 'add_to_cart', 'props': props})),
+          isNull);
     });
     test('prop string of 128 code points incl. astral chars', () {
       // 128 emoji = 256 UTF-16 units but 128 code points.
@@ -76,11 +83,13 @@ void main() {
     });
     test('error_summary', () {
       expect(
-          validateEvent(_base('error_summary', {'error_type': 'TypeError', 'handled': false})),
+          validateEvent(_base(
+              'error_summary', {'error_type': 'TypeError', 'handled': false})),
           isNull);
     });
     test('app_background', () {
-      expect(validateEvent(_base('app_background', {'foreground_ms': 0})), isNull);
+      expect(
+          validateEvent(_base('app_background', {'foreground_ms': 0})), isNull);
     });
     test('layout_keyframe', () {
       expect(validateEvent(_base('layout_keyframe', _kf())), isNull);
@@ -92,17 +101,23 @@ void main() {
         _node({'x': 10, 'y': -10, 'w': 10, 'h': 0}),
       ];
       expect(
-          validateEvent(_base('layout_keyframe', _kf({
-            'viewport': <String, Object?>{'w': 10000, 'h': 0.1},
-            'nodes': nodes,
-          }))),
+          validateEvent(_base(
+              'layout_keyframe',
+              _kf({
+                'viewport': <String, Object?>{'w': 10000, 'h': 0.1},
+                'nodes': nodes,
+              }))),
           isNull);
     });
     test('layout_keyframe with exactly 200 nodes', () {
       expect(
-          validateEvent(_base('layout_keyframe', _kf({
-            'nodes': [for (var i = 0; i < 200; i++) _node({'id': 'n$i'})],
-          }))),
+          validateEvent(_base(
+              'layout_keyframe',
+              _kf({
+                'nodes': [
+                  for (var i = 0; i < 200; i++) _node({'id': 'n$i'})
+                ],
+              }))),
           isNull);
     });
   });
@@ -126,10 +141,10 @@ void main() {
       'x without y': _base('tap', {'target_id': 't', 'x': 0.5}),
       'y without x': _base('tap', {'target_id': 't', 'y': 0.5}),
       'x NaN': _base('tap', {'target_id': 't', 'x': double.nan, 'y': 0.5}),
-      'negative max_offset_y':
-          _base('scroll_summary', {'target_id': 't', 'max_offset_y': -1, 'duration_ms': 1}),
-      'non-int duration':
-          _base('scroll_summary', {'target_id': 't', 'max_offset_y': 1, 'duration_ms': 1.5}),
+      'negative max_offset_y': _base('scroll_summary',
+          {'target_id': 't', 'max_offset_y': -1, 'duration_ms': 1}),
+      'non-int duration': _base('scroll_summary',
+          {'target_id': 't', 'max_offset_y': 1, 'duration_ms': 1.5}),
       'custom without name': _base('custom'),
       'bad name (space)': _base('custom', {'name': 'Bad Name'}),
       'name starts with digit': _base('custom', {'name': '1abc'}),
@@ -163,14 +178,17 @@ void main() {
         'props': {'v': double.infinity}
       }),
       'error_summary w/o handled': _base('error_summary', {'error_type': 'E'}),
-      'error_summary empty type': _base('error_summary', {'error_type': '', 'handled': true}),
-      'error_summary long type': _base('error_summary', {'error_type': 'E' * 129, 'handled': true}),
+      'error_summary empty type':
+          _base('error_summary', {'error_type': '', 'handled': true}),
+      'error_summary long type':
+          _base('error_summary', {'error_type': 'E' * 129, 'handled': true}),
       'error_summary analytics purpose': {
         ..._base('error_summary', {'error_type': 'E', 'handled': true}),
         'purpose': 'analytics'
       },
       'app_background without foreground_ms': _base('app_background'),
-      'present null': _base('screen_view', {'screen_id': 'a', 'layout_id': null}),
+      'present null':
+          _base('screen_view', {'screen_id': 'a', 'layout_id': null}),
       'layout_keyframe without screen_id':
           _base('layout_keyframe', _kf()..remove('screen_id')),
       'layout_keyframe without viewport':
@@ -181,44 +199,117 @@ void main() {
         ..._base('layout_keyframe', _kf()),
         'purpose': 'analytics'
       },
-      'layout empty nodes': _base('layout_keyframe', _kf({'nodes': <Object?>[]})),
-      'layout 201 nodes': _base('layout_keyframe', _kf({
-        'nodes': [for (var i = 0; i < 201; i++) _node({'id': 'n$i'})],
-      })),
+      'layout empty nodes':
+          _base('layout_keyframe', _kf({'nodes': <Object?>[]})),
+      'layout 201 nodes': _base(
+          'layout_keyframe',
+          _kf({
+            'nodes': [
+              for (var i = 0; i < 201; i++) _node({'id': 'n$i'})
+            ],
+          })),
       'layout nodes not a list':
           _base('layout_keyframe', _kf({'nodes': _node()})),
-      'layout node bad id':
-          _base('layout_keyframe', _kf({'nodes': [_node({'id': 'bad id'})]})),
-      'layout node empty id':
-          _base('layout_keyframe', _kf({'nodes': [_node({'id': ''})]})),
-      'layout node bad kind':
-          _base('layout_keyframe', _kf({'nodes': [_node({'kind': 'sparkle'})]})),
-      'layout node x < -10':
-          _base('layout_keyframe', _kf({'nodes': [_node({'x': -10.0001})]})),
-      'layout node y > 10':
-          _base('layout_keyframe', _kf({'nodes': [_node({'y': 10.5})]})),
-      'layout node w > 10':
-          _base('layout_keyframe', _kf({'nodes': [_node({'w': 11})]})),
-      'layout node negative h':
-          _base('layout_keyframe', _kf({'nodes': [_node({'h': -0.1})]})),
-      'layout node NaN x':
-          _base('layout_keyframe', _kf({'nodes': [_node({'x': double.nan})]})),
-      'layout node string x':
-          _base('layout_keyframe', _kf({'nodes': [_node({'x': '0.1'})]})),
-      'layout node missing h':
-          _base('layout_keyframe', _kf({'nodes': [_node()..remove('h')]})),
-      'layout node extra field':
-          _base('layout_keyframe', _kf({'nodes': [_node({'label': 'Buy'})]})),
-      'layout viewport zero':
-          _base('layout_keyframe', _kf({'viewport': {'w': 0, 'h': 800}})),
-      'layout viewport too large':
-          _base('layout_keyframe', _kf({'viewport': {'w': 400, 'h': 10000.1}})),
-      'layout viewport infinite':
-          _base('layout_keyframe', _kf({'viewport': {'w': double.infinity, 'h': 8}})),
-      'layout viewport missing h':
-          _base('layout_keyframe', _kf({'viewport': {'w': 400}})),
-      'layout viewport extra field':
-          _base('layout_keyframe', _kf({'viewport': {'w': 4, 'h': 8, 'dpr': 2}})),
+      'layout node bad id': _base(
+          'layout_keyframe',
+          _kf({
+            'nodes': [
+              _node({'id': 'bad id'})
+            ]
+          })),
+      'layout node empty id': _base(
+          'layout_keyframe',
+          _kf({
+            'nodes': [
+              _node({'id': ''})
+            ]
+          })),
+      'layout node bad kind': _base(
+          'layout_keyframe',
+          _kf({
+            'nodes': [
+              _node({'kind': 'sparkle'})
+            ]
+          })),
+      'layout node x < -10': _base(
+          'layout_keyframe',
+          _kf({
+            'nodes': [
+              _node({'x': -10.0001})
+            ]
+          })),
+      'layout node y > 10': _base(
+          'layout_keyframe',
+          _kf({
+            'nodes': [
+              _node({'y': 10.5})
+            ]
+          })),
+      'layout node w > 10': _base(
+          'layout_keyframe',
+          _kf({
+            'nodes': [
+              _node({'w': 11})
+            ]
+          })),
+      'layout node negative h': _base(
+          'layout_keyframe',
+          _kf({
+            'nodes': [
+              _node({'h': -0.1})
+            ]
+          })),
+      'layout node NaN x': _base(
+          'layout_keyframe',
+          _kf({
+            'nodes': [
+              _node({'x': double.nan})
+            ]
+          })),
+      'layout node string x': _base(
+          'layout_keyframe',
+          _kf({
+            'nodes': [
+              _node({'x': '0.1'})
+            ]
+          })),
+      'layout node missing h': _base(
+          'layout_keyframe',
+          _kf({
+            'nodes': [_node()..remove('h')]
+          })),
+      'layout node extra field': _base(
+          'layout_keyframe',
+          _kf({
+            'nodes': [
+              _node({'label': 'Buy'})
+            ]
+          })),
+      'layout viewport zero': _base(
+          'layout_keyframe',
+          _kf({
+            'viewport': {'w': 0, 'h': 800}
+          })),
+      'layout viewport too large': _base(
+          'layout_keyframe',
+          _kf({
+            'viewport': {'w': 400, 'h': 10000.1}
+          })),
+      'layout viewport infinite': _base(
+          'layout_keyframe',
+          _kf({
+            'viewport': {'w': double.infinity, 'h': 8}
+          })),
+      'layout viewport missing h': _base(
+          'layout_keyframe',
+          _kf({
+            'viewport': {'w': 400}
+          })),
+      'layout viewport extra field': _base(
+          'layout_keyframe',
+          _kf({
+            'viewport': {'w': 4, 'h': 8, 'dpr': 2}
+          })),
     };
     cases.forEach((name, event) {
       test(name, () => expect(validateEvent(event), isNotNull));

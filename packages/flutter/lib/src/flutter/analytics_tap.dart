@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../core/analytics_core.dart';
 import 'layout_scope.dart';
 import 'pixelfree.dart';
+import 'tap_observer.dart';
 
 /// Records completed taps on [child] as `tap` events with [targetId].
 ///
@@ -18,7 +19,8 @@ import 'pixelfree.dart';
 /// A "completed tap" is a primary pointer that goes down and up within
 /// [kTouchSlop] logical pixels and [kLongPressTimeout], without being
 /// cancelled. (A tap on a disabled button still counts — that is a real user
-/// action.)
+/// action.) Taps on an `AnalyticsTap` are never counted a second time by a
+/// root `PixelfreeTapObserver`.
 ///
 /// Coordinates are the pointer's global position divided by the view's
 /// logical size (0..1). They are passed to the core, which validates them and
@@ -74,6 +76,8 @@ class _AnalyticsTapState extends State<AnalyticsTap> {
 
   void _onDown(PointerDownEvent e) {
     if ((e.buttons & kPrimaryButton) == 0) return;
+    // This pointer is ours: a root PixelfreeTapObserver must not count it.
+    markExplicitTapPointer(e.pointer);
     _downs[e.pointer] = _PointerDown(e.position, e.timeStamp);
   }
 

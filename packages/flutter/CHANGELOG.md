@@ -2,6 +2,25 @@
 
 ## 0.1.0 (unreleased)
 
+- Auto-captured taps, network and performance (protocol §4c / §4d):
+  - Core: `AnalyticsConfig.networkHosts` (default empty),
+    `wantsRequest(url)`, `request(method, url, status, durationMs)`,
+    `startup(durationMs, kind)`, `frames(frames, slow, frozen, durationMs)`;
+    `network.dart` with `hostOf`, `hostAllowed`, `templateRoute`,
+    `normalizeMethod` (mirrors js-core). Validator accepts
+    `request_summary`, `startup_summary`, `frame_summary`. Conformance runner
+    supports `request` / `startup` / `frames` and `networkHosts` (31 scenarios).
+  - Flutter: `PixelfreeTapObserver` (root `Listener`, smallest registered node
+    or `auto:c<col>r<row>` grid id, drag/long-press/multi-touch filtering, no
+    double counting with `AnalyticsTap`); `setup(autocaptureTaps:)`.
+  - Flutter: `PixelfreeHttpClient` (`package:http` wrapper; allowlisted hosts
+    only, never bodies/headers, excludes the SDK endpoint). README shows a
+    Dio interceptor.
+  - Flutter: cold `startup_summary` (from `setup` or `appStart` to the first
+    frame showing the first screen; sent once, also if diagnostics consent
+    arrives later) and per-screen `frame_summary` from
+    `SchedulerBinding.addTimingsCallback` (`setup(captureFrames:)`).
+
 - Layout keyframes (semantic wireframe replay, protocol §4b):
   - Core: `LayoutNode` and `AnalyticsCore.layout(...)` — requires analytics +
     replay consent, dropped on sensitive screens / without a screen, rounds

@@ -75,7 +75,8 @@ void main() {
   });
 
   group('retry', () {
-    test('failed batch is resent with the same batch_id and event ids', () async {
+    test('failed batch is resent with the same batch_id and event ids',
+        () async {
       final h = Harness();
       await h.start(consent: kAnalyticsOnly);
       h.core.track('a');
@@ -88,8 +89,10 @@ void main() {
       final second = h.transport.attempts[1];
       expect(second['batch_id'], first['batch_id']);
       expect(
-        (second['events'] as List<dynamic>).map((e) => (e as Map<String, dynamic>)['id']),
-        (first['events'] as List<dynamic>).map((e) => (e as Map<String, dynamic>)['id']),
+        (second['events'] as List<dynamic>)
+            .map((e) => (e as Map<String, dynamic>)['id']),
+        (first['events'] as List<dynamic>)
+            .map((e) => (e as Map<String, dynamic>)['id']),
       );
       expect(h.core.queueLength, 0);
     });
@@ -105,7 +108,8 @@ void main() {
       expect(h.core.queueLength, 0);
     });
 
-    test('automatic triggers honour backoff; explicit flush does not', () async {
+    test('automatic triggers honour backoff; explicit flush does not',
+        () async {
       final h = Harness();
       await h.start(consent: kAnalyticsOnly);
       h.transport.status = 503;
@@ -124,7 +128,8 @@ void main() {
       // Retry of the original batch, then one new batch with
       // app_background, app_foreground, app_background.
       expect(h.transport.attempts.length, 3);
-      expect(h.transport.attempts[1]['batch_id'], h.transport.attempts[0]['batch_id']);
+      expect(h.transport.attempts[1]['batch_id'],
+          h.transport.attempts[0]['batch_id']);
       expect(h.core.queueLength, 0);
     });
 
@@ -204,16 +209,19 @@ void main() {
   });
 
   group('consent & persistence', () {
-    test('consent and anon id survive restart; stored grant starts a session', () async {
+    test('consent and anon id survive restart; stored grant starts a session',
+        () async {
       final storage = InMemoryStorage();
       final h1 = Harness(storage: storage);
-      await h1.start(consent: const Consent(analytics: true, diagnostics: true));
+      await h1.start(
+          consent: const Consent(analytics: true, diagnostics: true));
       final anon = h1.core.anonId;
       expect(anon, isNotNull);
 
       final h2 = Harness(storage: storage);
       await h2.core.init();
-      expect(h2.core.consent, const Consent(analytics: true, diagnostics: true));
+      expect(
+          h2.core.consent, const Consent(analytics: true, diagnostics: true));
       expect(h2.core.anonId, anon);
       await h2.core.flush();
       // h1 never flushed: its session_start was persisted and is delivered

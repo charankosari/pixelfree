@@ -1,10 +1,29 @@
 /** Typed client for the /v1/admin query API (services/ingestion/src/admin.rs). */
 
+export type Role = 'owner' | 'viewer';
 export interface Project {
   id: string;
   name: string;
   public_key: string;
-  created_at: string;
+  created_at?: string;
+  /** Present when the server supports accounts. Admin token = owner everywhere. */
+  role?: Role;
+}
+export interface User {
+  id: string | null;
+  email: string;
+  is_admin: boolean;
+}
+export interface Member {
+  user_id: string;
+  email: string;
+  role: Role;
+}
+export interface AuditEntry {
+  at: string;
+  actor: string;
+  action: string;
+  details: unknown;
 }
 export interface DayStats {
   day: string;
@@ -123,6 +142,21 @@ export interface FunnelResult {
 export interface Connection {
   baseUrl: string;
   token: string;
+  /** Signed-in user's email; absent when connected with the admin token. */
+  email?: string;
+}
+
+/** Exchanges email + password for a session token (POST /v1/auth/login). */
+export async function login(baseUrl: string, email: string, password: string): Promise<Connection> {
+  const res = await fetch(baseUrl.replace(/\/+$/, '') + '/v1/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  if (res.status === 429) throw new ApiError(429, 'Too many attempts — try again in a few minutes.');
+  if (!res.ok) throw new ApiError(res.status, res.status === 401 ? 'Wrong email or password.' : `Login failed (${res.status})`);
+  const j = (await res.json()) as { token: string; user: User };
+  return { baseUrl, token: j.token, email: j.user.email };
 }
 
 export class ApiError extends Error {
@@ -141,11 +175,38 @@ export function createApi(conn: Connection) {
       ...init,
       headers: { Authorization: `Bearer ${conn.token}`, 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
     });
-    if (!res.ok) throw new ApiError(res.status, (await res.text().catch(() => '')) || res.statusText);
-    return (await res.json()) as T;
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      let msg = text || res.statusText;
+      try {
+        msg = (JSON.parse(text) as { error?: string }).error ?? msg;
+      } catch {
+        /* not JSON */
+      }
+      throw new ApiError(res.status, msg);
+    }
+    if (res.status === 204) return undefined as T;
+    const body = await res.text();
+    return (body ? JSON.parse(body) : undefined) as T;
   }
   const p = (id: string) => `/projects/${encodeURIComponent(id)}`;
+  const root = conn.baseUrl.replace(/\/+$/, '');
   return {
+    me: async () => {
+      const res = await fetch(root + '/v1/auth/me', { headers: { Authorization: `Bearer ${conn.token}` } });
+      if (!res.ok) throw new ApiError(res.status, res.statusText);
+      return (await res.json()) as { user: User; projects: Project[] };
+    },
+    logout: () => fetch(root + '/v1/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${conn.token}` } }).catch(() => undefined),
+    members: (id: string) => req<Member[] | { members: Member[] }>(`${p(id)}/members`).then((r) => (Array.isArray(r) ? r : r.members)),
+    addMember: (id: string, email: string, role: Role) => req<Member>(`${p(id)}/members`, { method: 'POST', body: JSON.stringify({ email, role }) }),
+    removeMember: (id: string, userId: string) => req<unknown>(`${p(id)}/members/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
+    requestDeletion: (id: string, anonId: string) =>
+      req<{ status: string; anon_id: string; events_matched: number }>(`${p(id)}/deletion`, { method: 'POST', body: JSON.stringify({ anon_id: anonId }) }),
+    settings: (id: string) => req<{ retention_days: number | null; max_retention_days: number }>(`${p(id)}/settings`),
+    saveSettings: (id: string, retentionDays: number | null) =>
+      req<{ retention_days: number | null }>(`${p(id)}/settings`, { method: 'PUT', body: JSON.stringify({ retention_days: retentionDays }) }),
+    audit: (id: string) => req<AuditEntry[] | { entries: AuditEntry[] }>(`${p(id)}/audit?limit=100`).then((r) => (Array.isArray(r) ? r : r.entries)),
     projects: () => req<Project[] | { projects: Project[] }>('/projects').then((r) => (Array.isArray(r) ? r : r.projects)),
     createProject: (name: string) => req<Project>('/projects', { method: 'POST', body: JSON.stringify({ name }) }),
     overview: (id: string, days: number) => req<Overview>(`${p(id)}/overview?days=${days}`),
@@ -173,6 +234,7 @@ export type Api = ReturnType<typeof createApi>;
 export const fmtDuration = (ms: number | null | undefined): string => {
   if (ms == null || !Number.isFinite(ms)) return '—';
   if (ms < 1000) return `${Math.round(ms)} ms`;
+  if (ms < 10000) return `${(ms / 1000).toFixed(1)} s`;
   const s = Math.round(ms / 1000);
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);

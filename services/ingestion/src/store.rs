@@ -284,3 +284,118 @@ pub trait AnalyticsStore: Send + Sync {
     async fn issues(&self, project: Uuid, from: NaiveDate) -> StoreResult<UxIssues>;
     async fn performance(&self, project: Uuid, from: NaiveDate) -> StoreResult<PerformanceReport>;
 }
+
+// ---------------------------------------------------------------- accounts
+
+/// Project role of a user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Owner,
+    Viewer,
+}
+
+impl Role {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Owner => "owner",
+            Role::Viewer => "viewer",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "owner" => Some(Role::Owner),
+            "viewer" => Some(Role::Viewer),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct User {
+    pub id: Uuid,
+    pub email: String,
+    pub is_admin: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Member {
+    pub user_id: Uuid,
+    pub email: String,
+    pub role: Role,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct AuditEntry {
+    pub at: DateTime<Utc>,
+    pub actor: String,
+    pub action: String,
+    pub details: serde_json::Value,
+}
+
+/// Result of changing / removing a membership. The store performs the
+/// "at least one owner must remain" check atomically.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemberChange {
+    Done,
+    NotFound,
+    LastOwner,
+}
+
+/// Users, sessions, memberships, per-project settings and the audit log (Postgres).
+#[async_trait]
+pub trait AccountStore: Send + Sync {
+    /// `None` when the (lower-cased) email already exists.
+    async fn create_user(
+        &self,
+        email: &str,
+        password_hash: &str,
+        is_admin: bool,
+    ) -> StoreResult<Option<User>>;
+    /// User and password hash by (lower-cased) email.
+    async fn user_by_email(&self, email: &str) -> StoreResult<Option<(User, String)>>;
+    async fn create_session(
+        &self,
+        token_hash: &[u8],
+        user: Uuid,
+        expires_at: DateTime<Utc>,
+    ) -> StoreResult<()>;
+    /// The user of an unexpired session.
+    async fn session_user(&self, token_hash: &[u8]) -> StoreResult<Option<User>>;
+    async fn delete_session(&self, token_hash: &[u8]) -> StoreResult<()>;
+    async fn delete_expired_sessions(&self) -> StoreResult<u64>;
+
+    async fn memberships(&self, user: Uuid) -> StoreResult<Vec<(Uuid, Role)>>;
+    async fn membership(&self, user: Uuid, project: Uuid) -> StoreResult<Option<Role>>;
+    async fn members(&self, project: Uuid) -> StoreResult<Vec<Member>>;
+    /// Insert or update a membership (`LastOwner` if it would demote the last owner).
+    async fn set_member(&self, project: Uuid, user: Uuid, role: Role) -> StoreResult<MemberChange>;
+    async fn remove_member(&self, project: Uuid, user: Uuid) -> StoreResult<MemberChange>;
+
+    /// `retention_days` of a project (`None` = table default).
+    async fn retention_days(&self, project: Uuid) -> StoreResult<Option<u32>>;
+    async fn set_retention_days(&self, project: Uuid, days: Option<u32>) -> StoreResult<()>;
+    /// Projects with an explicit `retention_days`.
+    async fn retention_projects(&self) -> StoreResult<Vec<(Uuid, u32)>>;
+
+    async fn audit(
+        &self,
+        project: Option<Uuid>,
+        actor: &str,
+        action: &str,
+        details: serde_json::Value,
+    ) -> StoreResult<()>;
+    /// Newest first.
+    async fn audit_log(&self, project: Uuid, limit: u32) -> StoreResult<Vec<AuditEntry>>;
+}
+
+/// Event deletion in ClickHouse (asynchronous `ALTER TABLE … DELETE` mutations).
+#[async_trait]
+pub trait EventEraser: Send + Sync {
+    async fn count_anon_events(&self, project: Uuid, anon_id: Uuid) -> StoreResult<u64>;
+    /// Starts the mutation and returns without waiting for it.
+    async fn delete_anon_events(&self, project: Uuid, anon_id: Uuid) -> StoreResult<()>;
+    /// Events with `server_ts < now() - days`.
+    async fn count_older_than(&self, project: Uuid, days: u32) -> StoreResult<u64>;
+    async fn delete_older_than(&self, project: Uuid, days: u32) -> StoreResult<()>;
+}

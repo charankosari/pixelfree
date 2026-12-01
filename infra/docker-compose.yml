@@ -1,6 +1,9 @@
 # Local development stack: ClickHouse + Postgres + pixelfree-server.
 #   docker compose -f infra/docker-compose.yml up -d --build
 # Server: http://localhost:8080  (admin token: dev-admin-token, demo key: pk_demo_local)
+# Dashboard users: create with
+#   docker compose -f infra/docker-compose.yml exec server /pixelfree-server create-user --email E --password P [--admin]
+# Existing Postgres volumes need infra/postgres/migrations/*.sql applied (see services/ingestion/README.md).
 
 name: pixelfree
 

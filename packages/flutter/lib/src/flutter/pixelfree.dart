@@ -10,6 +10,7 @@ import '../core/interfaces.dart';
 import 'device_info.dart';
 import 'http_transport.dart';
 import 'layout_scope.dart';
+import 'performance.dart';
 import 'shared_preferences_storage.dart';
 
 /// Singleton facade wiring [AnalyticsCore] to Flutter.
@@ -22,6 +23,16 @@ import 'shared_preferences_storage.dart';
 /// ));
 /// // after your consent UI:
 /// Pixelfree.setConsent(const Consent(analytics: true));
+/// ```
+///
+/// Wrap the app root once in a `PixelfreeTapObserver` to auto-capture taps
+/// (protocol §4c) and add a `PixelfreeNavigatorObserver` for screens:
+///
+/// ```dart
+/// MaterialApp(
+///   navigatorObservers: [PixelfreeNavigatorObserver()],
+///   builder: (context, child) => PixelfreeTapObserver(child: child!),
+/// )
 /// ```
 ///
 /// Every static method is safe to call before [setup] (it is a no-op) and
@@ -45,6 +56,16 @@ class Pixelfree {
   static FlutterExceptionHandler? _ourFlutterOnError;
   static ui.ErrorCallback? _prevPlatformOnError;
   static ui.ErrorCallback? _ourPlatformOnError;
+  static PerformanceMonitor? _performance;
+  static bool _autocaptureTaps = true;
+
+  /// Whether `PixelfreeTapObserver`s bound to the singleton record taps
+  /// (`setup(autocaptureTaps: ...)`, default true).
+  static bool get autocaptureTaps => _autocaptureTaps;
+
+  /// Startup / frame monitor of the singleton. Test seam.
+  @visibleForTesting
+  static PerformanceMonitor? get debugPerformance => _performance;
 
   /// The underlying core, or null before [setup].
   static AnalyticsCore? get core => _core;
@@ -58,12 +79,27 @@ class Pixelfree {
   /// and platform errors are reported as `error_summary` (only the error's
   /// `runtimeType` name; never messages or stack traces), *if* diagnostics
   /// consent is granted. Existing handlers are chained, not replaced.
+  ///
+  /// [autocaptureTaps] (default true) lets a `PixelfreeTapObserver` at the
+  /// app root record taps; false turns all such observers off.
+  ///
+  /// Performance (diagnostics consent; protocol §4d): a cold
+  /// `startup_summary` is measured once, from this call — or from
+  /// [appStart] if you pass the time captured at the top of `main()` — to
+  /// the end of the first frame showing the first screen; it is sent as
+  /// soon as diagnostics consent exists (also if granted later). With
+  /// [captureFrames] (default true) frame timings are counted per screen
+  /// visit and a `frame_summary` is emitted when the screen changes or the
+  /// app is hidden.
   static Future<void> setup(
     AnalyticsConfig config, {
     Transport? transport,
     KeyValueStorage? storage,
     DeviceInfo? deviceInfo,
     bool captureErrors = true,
+    bool autocaptureTaps = true,
+    bool captureFrames = true,
+    DateTime? appStart,
     void Function(String message)? logger,
   }) {
     final existing = _ready;
@@ -71,7 +107,14 @@ class Pixelfree {
       if (config.debug) debugPrint('[pixelfree] setup() called twice; ignored');
       return existing;
     }
-    final ready = _setup(config, transport, storage, deviceInfo, captureErrors, logger);
+    final sinceSetup = Stopwatch()..start();
+    var offsetMs = 0;
+    if (appStart != null) {
+      offsetMs = DateTime.now().difference(appStart).inMilliseconds;
+    }
+    _autocaptureTaps = autocaptureTaps;
+    final ready = _setup(config, transport, storage, deviceInfo, captureErrors,
+        logger, sinceSetup, offsetMs, captureFrames);
     _ready = ready;
     return ready;
   }
@@ -83,22 +126,40 @@ class Pixelfree {
     DeviceInfo? deviceInfo,
     bool captureErrors,
     void Function(String message)? logger,
+    Stopwatch sinceSetup,
+    int startOffsetMs,
+    bool captureFrames,
   ) async {
     try {
       final binding = WidgetsFlutterBinding.ensureInitialized();
       final core = AnalyticsCore(
         config,
         transport: transport ??
-            HttpTransport(endpoint: config.endpoint, projectKey: config.projectKey),
+            HttpTransport(
+                endpoint: config.endpoint, projectKey: config.projectKey),
         storage: storage ?? SharedPreferencesStorage(),
         deviceInfo: deviceInfo ?? detectDeviceInfo(),
         logger: logger ?? (m) => debugPrint(m),
       );
       _core = core;
+      final performance = PerformanceMonitor(
+        core,
+        sinceSetup: sinceSetup,
+        startOffsetMs: startOffsetMs,
+        listenToTimings: captureFrames,
+      );
+      _performance = performance;
 
       _lifecycle = AppLifecycleListener(
-        onHide: core.onBackground,
-        onShow: core.onForeground,
+        onHide: () {
+          // Close the frame visit first so it rides the background flush.
+          performance.onBackground();
+          core.onBackground();
+        },
+        onShow: () {
+          core.onForeground();
+          performance.onForeground();
+        },
       );
 
       if (deviceInfo == null) {
@@ -117,6 +178,8 @@ class Pixelfree {
       if (captureErrors) _installErrorHandlers();
 
       await core.init();
+      // A stored diagnostics grant may already allow the startup summary.
+      performance.maybeSendStartup();
     } catch (e) {
       if (config.debug) debugPrint('[pixelfree] setup failed: $e');
     }
@@ -162,13 +225,14 @@ class Pixelfree {
     try {
       await _ready;
       await _core?.setConsent(consent);
+      _performance?.maybeSendStartup();
       // A replay grant should capture the current screen's wireframe.
       PixelfreeLayoutScopeState.requestCaptureAll();
     } catch (_) {}
   }
 
   static void screen(String screenId, {String? layoutId}) {
-    _core?.screen(screenId, layoutId: layoutId);
+    recordScreen(_core, screenId, layoutId: layoutId);
     PixelfreeLayoutScopeState.requestCaptureAll();
   }
 
@@ -223,8 +287,26 @@ class Pixelfree {
     _ourPlatformOnError = null;
     _prevFlutterOnError = null;
     _prevPlatformOnError = null;
+    _performance?.dispose();
+    _performance = null;
+    _autocaptureTaps = true;
     _core?.dispose();
     _core = null;
     _ready = null;
   }
+}
+
+/// Records [screenId] on [core], keeping the singleton's frame / startup
+/// monitor in step when [core] is `Pixelfree.core`. Package-internal (used
+/// by `Pixelfree.screen` and `PixelfreeNavigatorObserver`).
+void recordScreen(AnalyticsCore? core, String screenId, {String? layoutId}) {
+  if (core == null) return;
+  final perf = identical(core, Pixelfree._core) ? Pixelfree._performance : null;
+  try {
+    perf?.willShowScreen(screenId);
+  } catch (_) {}
+  core.screen(screenId, layoutId: layoutId);
+  try {
+    perf?.didShowScreen();
+  } catch (_) {}
 }

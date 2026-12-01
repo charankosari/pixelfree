@@ -56,7 +56,9 @@ class _AnalyticsScrollTrackerState extends State<AnalyticsScrollTracker> {
 
   bool _onNotification(ScrollNotification n) {
     try {
-      if (n is ScrollEndNotification) findLayoutScope(context)?.requestCapture();
+      if (n is ScrollEndNotification) {
+        findLayoutScope(context)?.requestCapture();
+      }
       if (n.depth != widget.depth || n.metrics.axis != Axis.vertical) {
         return false;
       }

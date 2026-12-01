@@ -82,6 +82,24 @@ class PixelfreeLayoutScopeState extends State<PixelfreeLayoutScope> {
     }
   }
 
+  /// Window-space (global, logical px) boxes of the registered nodes of
+  /// every mounted scope whose [PixelfreeLayoutScope.screenId] is
+  /// [screenId]. Used to resolve auto-captured taps (protocol §4c); nodes
+  /// that are not laid out are skipped. Never throws.
+  static List<({String id, Rect rect})> nodeRectsForScreen(String screenId) {
+    final out = <({String id, Rect rect})>[];
+    try {
+      for (final scope in _mounted) {
+        if (!scope.mounted || scope.widget.screenId != screenId) continue;
+        for (final n in scope._nodes) {
+          final r = n._globalRect();
+          if (r != null) out.add((id: n.widget.id, rect: r));
+        }
+      }
+    } catch (_) {}
+    return out;
+  }
+
   // Insertion-ordered => deterministic node order in the keyframe.
   final Set<_PixelfreeNodeState> _nodes = <_PixelfreeNodeState>{};
   Timer? _debounce;
@@ -254,9 +272,8 @@ class _PixelfreeNodeState extends State<PixelfreeNode> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final scope = context
-        .dependOnInheritedWidgetOfExactType<_LayoutScopeMarker>()
-        ?.state;
+    final scope =
+        context.dependOnInheritedWidgetOfExactType<_LayoutScopeMarker>()?.state;
     if (!identical(scope, _scope)) {
       _scope?._unregister(this);
       _scope = scope;
@@ -277,6 +294,14 @@ class _PixelfreeNodeState extends State<PixelfreeNode> {
     _scope?._unregister(this);
     _scope = null;
     super.dispose();
+  }
+
+  /// Window rect of the child in logical px; null if not laid out.
+  Rect? _globalRect() {
+    final ro = _key.currentContext?.findRenderObject();
+    if (ro is! RenderBox || !ro.attached || !ro.hasSize) return null;
+    if (ro.size.isEmpty) return null;
+    return ro.localToGlobal(Offset.zero) & ro.size;
   }
 
   /// Window rect of the child, normalized by [viewport]; null to skip.

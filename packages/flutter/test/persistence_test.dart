@@ -5,7 +5,8 @@ import 'support/fakes.dart';
 
 void main() {
   group('queue persistence', () {
-    test('corrupted stored queue is ignored; stored consent still applies', () async {
+    test('corrupted stored queue is ignored; stored consent still applies',
+        () async {
       final key = testConfig().projectKey;
       final storage = InMemoryStorage(<String, String>{
         'pixelfree.$key.queue': '{not json',
@@ -15,7 +16,8 @@ void main() {
       final h = Harness(storage: storage);
       await h.core.init();
       await h.core.flush();
-      expect(h.transport.acceptedEvents.map((e) => e['type']), ['session_start']);
+      expect(
+          h.transport.acceptedEvents.map((e) => e['type']), ['session_start']);
     });
 
     test('restored queue is capped to maxQueueSize, oldest dropped', () async {

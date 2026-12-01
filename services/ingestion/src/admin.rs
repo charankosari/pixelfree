@@ -4,19 +4,21 @@
 
 use std::sync::Arc;
 
-use axum::Json;
-use axum::extract::{Path, Query, Request, State};
-use axum::http::{StatusCode, header};
-use axum::middleware::Next;
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
 use chrono::{Days, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::AppState;
+use crate::auth::{
+    Need, Principal, accessible_projects, authorize, project_json, require_superuser,
+};
 use crate::error::ApiError;
-use crate::store::{DayStats, FunnelStep};
+use crate::store::{DayStats, FunnelStep, Role};
 
 const MAX_DAYS: u32 = 90;
 const MAX_FUNNEL_STEPS: usize = 10;
@@ -36,36 +38,18 @@ const EVENT_TYPES: [&str; 12] = [
     "frame_summary",
 ];
 
-// ------------------------------------------------------------------ auth
-
-pub async fn require_admin(State(st): State<Arc<AppState>>, req: Request, next: Next) -> Response {
-    // CORS preflights carry no credentials; the CORS layer answers them.
-    if req.method() == axum::http::Method::OPTIONS {
-        return next.run(req).await;
-    }
-    let ok = req
-        .headers()
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .is_some_and(|t| constant_time_eq(t.trim().as_bytes(), st.admin_token.as_bytes()));
-    if !ok {
-        return ApiError::unauthorized("invalid or missing admin token").into_response();
-    }
-    next.run(req).await
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
-
 // ------------------------------------------------------------------ projects
 
-pub async fn list_projects(State(st): State<Arc<AppState>>) -> Result<Response, ApiError> {
-    let projects = st.projects.list_projects().await?;
+/// `GET /projects`: projects the caller can access, with its `role`.
+pub async fn list_projects(
+    State(st): State<Arc<AppState>>,
+    Extension(p): Extension<Principal>,
+) -> Result<Response, ApiError> {
+    let projects: Vec<serde_json::Value> = accessible_projects(&st, &p)
+        .await?
+        .iter()
+        .map(|(pr, r)| project_json(pr, *r))
+        .collect();
     Ok(Json(json!({ "projects": projects })).into_response())
 }
 
@@ -74,10 +58,13 @@ pub struct CreateProject {
     name: String,
 }
 
+/// `POST /projects` (superuser). A creating user becomes the project's owner.
 pub async fn create_project(
     State(st): State<Arc<AppState>>,
+    Extension(p): Extension<Principal>,
     body: Result<Json<CreateProject>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Response, ApiError> {
+    require_superuser(&p)?;
     let Json(body) = body.map_err(|e| ApiError::bad_request(e.body_text()))?;
     let name = body.name.trim();
     if name.is_empty() || name.chars().count() > 200 {
@@ -85,17 +72,25 @@ pub async fn create_project(
     }
     let key = format!("pk_{}", Uuid::new_v4().simple());
     let project = st.projects.create_project(name, &key).await?;
-    tracing::info!(project_id = %project.id, "project created");
-    Ok((StatusCode::CREATED, Json(project)).into_response())
-}
-
-async fn project_id(st: &AppState, raw: &str) -> Result<Uuid, ApiError> {
-    let id =
-        Uuid::parse_str(raw).map_err(|_| ApiError::bad_request("project id must be a UUID"))?;
-    match st.projects.get_project(id).await? {
-        Some(_) => Ok(id),
-        None => Err(ApiError::not_found("project not found")),
+    if let Some(user) = p.user() {
+        st.accounts
+            .set_member(project.id, user.id, Role::Owner)
+            .await?;
     }
+    st.accounts
+        .audit(
+            Some(project.id),
+            &p.actor(),
+            "project.create",
+            json!({ "name": project.name }),
+        )
+        .await?;
+    tracing::info!(project_id = %project.id, "project created");
+    Ok((
+        StatusCode::CREATED,
+        Json(project_json(&project, Role::Owner)),
+    )
+        .into_response())
 }
 
 // ------------------------------------------------------------------ queries
@@ -125,10 +120,11 @@ fn from_date(days: u32) -> NaiveDate {
 
 pub async fn overview(
     State(st): State<Arc<AppState>>,
+    Extension(p): Extension<Principal>,
     Path(id): Path<String>,
     Query(q): Query<DaysQuery>,
 ) -> Result<Response, ApiError> {
-    let id = project_id(&st, &id).await?;
+    let id = authorize(&st, &p, &id, Need::Read).await?;
     let days = days_param(q.days)?;
     let from = from_date(days);
     let (rows, totals) = st.analytics.overview(id, from).await?;
@@ -160,10 +156,11 @@ pub struct SessionsQuery {
 
 pub async fn sessions(
     State(st): State<Arc<AppState>>,
+    Extension(p): Extension<Principal>,
     Path(id): Path<String>,
     Query(q): Query<SessionsQuery>,
 ) -> Result<Response, ApiError> {
-    let id = project_id(&st, &id).await?;
+    let id = authorize(&st, &p, &id, Need::Read).await?;
     let limit = q.limit.unwrap_or(50);
     if limit == 0 || limit > 500 {
         return Err(ApiError::bad_request("limit must be 1..=500"));
@@ -180,9 +177,10 @@ pub async fn sessions(
 
 pub async fn session_events(
     State(st): State<Arc<AppState>>,
+    Extension(p): Extension<Principal>,
     Path((id, session)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
-    let id = project_id(&st, &id).await?;
+    let id = authorize(&st, &p, &id, Need::Read).await?;
     let session = Uuid::parse_str(&session)
         .map_err(|_| ApiError::bad_request("session id must be a UUID"))?;
     let events = st.analytics.session_events(id, session).await?;
@@ -194,10 +192,11 @@ pub async fn session_events(
 
 pub async fn screens(
     State(st): State<Arc<AppState>>,
+    Extension(p): Extension<Principal>,
     Path(id): Path<String>,
     Query(q): Query<DaysQuery>,
 ) -> Result<Response, ApiError> {
-    let id = project_id(&st, &id).await?;
+    let id = authorize(&st, &p, &id, Need::Read).await?;
     let days = days_param(q.days)?;
     let screens = st.analytics.screens(id, from_date(days)).await?;
     Ok(Json(json!({ "days": days, "screens": screens })).into_response())
@@ -219,10 +218,11 @@ struct FunnelStepResult<'a> {
 
 pub async fn funnel(
     State(st): State<Arc<AppState>>,
+    Extension(p): Extension<Principal>,
     Path(id): Path<String>,
     body: Result<Json<FunnelRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Response, ApiError> {
-    let id = project_id(&st, &id).await?;
+    let id = authorize(&st, &p, &id, Need::Read).await?;
     let Json(req) = body.map_err(|e| ApiError::bad_request(e.body_text()))?;
     validate_steps(&req.steps)?;
     let window_ms = req.window_ms.unwrap_or(30 * 60 * 1000);
@@ -268,10 +268,11 @@ pub struct HeatmapQuery {
 /// when fewer than `HEATMAP_MIN_SESSIONS` sessions contributed coordinate taps.
 pub async fn heatmap(
     State(st): State<Arc<AppState>>,
+    Extension(p): Extension<Principal>,
     Path(id): Path<String>,
     Query(q): Query<HeatmapQuery>,
 ) -> Result<Response, ApiError> {
-    let id = project_id(&st, &id).await?;
+    let id = authorize(&st, &p, &id, Need::Read).await?;
     let screen_id = q.screen_id.filter(|s| is_ident(s)).ok_or_else(|| {
         ApiError::bad_request("screen_id is required and must be a valid identifier")
     })?;
@@ -305,10 +306,11 @@ pub async fn heatmap(
 /// `GET /projects/{id}/issues?days=7`: suspected rage taps and dead taps.
 pub async fn performance(
     State(st): State<Arc<AppState>>,
+    Extension(p): Extension<Principal>,
     Path(id): Path<String>,
     Query(q): Query<DaysQuery>,
 ) -> Result<Response, ApiError> {
-    let id = project_id(&st, &id).await?;
+    let id = authorize(&st, &p, &id, Need::Read).await?;
     let days = days_param(q.days)?;
     let p = st.analytics.performance(id, from_date(days)).await?;
     Ok(Json(json!({
@@ -323,10 +325,11 @@ pub async fn performance(
 
 pub async fn issues(
     State(st): State<Arc<AppState>>,
+    Extension(p): Extension<Principal>,
     Path(id): Path<String>,
     Query(q): Query<DaysQuery>,
 ) -> Result<Response, ApiError> {
-    let id = project_id(&st, &id).await?;
+    let id = authorize(&st, &p, &id, Need::Read).await?;
     let days = days_param(q.days)?;
     let issues = st.analytics.issues(id, from_date(days)).await?;
     Ok(Json(json!({

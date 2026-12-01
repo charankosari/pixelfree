@@ -56,7 +56,7 @@ class PixelfreeNavigatorObserver extends NavigatorObserver {
       final extractor = screenNameExtractor ?? defaultScreenName;
       final name = extractor(route.settings);
       if (name == null || name.isEmpty) return;
-      _target?.screen(name);
+      recordScreen(_target, name);
       // The newly visible screen's layout scope (if any) should capture.
       PixelfreeLayoutScopeState.requestCaptureAll();
     } catch (_) {
@@ -74,7 +74,9 @@ class PixelfreeNavigatorObserver extends NavigatorObserver {
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
     super.didPop(route, previousRoute);
     // Only a tracked route leaving reveals a "new" screen.
-    if (_isTracked(route) && previousRoute != null && _isTracked(previousRoute)) {
+    if (_isTracked(route) &&
+        previousRoute != null &&
+        _isTracked(previousRoute)) {
       _record(previousRoute);
     }
   }

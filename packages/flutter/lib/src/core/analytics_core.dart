@@ -62,7 +62,8 @@ class AnalyticsCore {
         _logger = logger ?? _printLogger {
     _foregroundSince = _clock();
     if (!RegExp(r'^pk_[A-Za-z0-9_]{4,64}$').hasMatch(config.projectKey)) {
-      _log('projectKey "${config.projectKey}" does not match ^pk_[A-Za-z0-9_]{4,64}\$; '
+      _log(
+          'projectKey "${config.projectKey}" does not match ^pk_[A-Za-z0-9_]{4,64}\$; '
           'the server will reject batches.');
     }
   }
@@ -217,7 +218,9 @@ class AnalyticsCore {
           // Don't attribute later events to a stale screen.
           _currentScreen = null;
           _currentLayout = null;
-          if (_consent.analytics) _countInvalid('screen_view', 'invalid screen/layout id');
+          if (_consent.analytics) {
+            _countInvalid('screen_view', 'invalid screen/layout id');
+          }
           return;
         }
         _currentScreen = screenId;
@@ -370,8 +373,7 @@ class AnalyticsCore {
       });
 
   /// Whole milliseconds, never negative (non-finite values fail validation).
-  static Object _durationMs(num v) =>
-      v.isFinite ? max(0, v.round()) : v;
+  static Object _durationMs(num v) => v.isFinite ? max(0, v.round()) : v;
 
   /// Records an error *kind*. Never pass messages or stack traces.
   void captureError(String errorType, {required bool handled}) =>

@@ -44,7 +44,8 @@ AnalyticsConfig _configFor(Map<String, dynamic> overrides) {
     maxBatchSize: (overrides['maxBatchSize'] as int?) ?? 500,
     sessionTimeoutMs: (overrides['sessionTimeoutMs'] as int?) ?? 1800000,
     sensitiveScreens: <String>{
-      ...((overrides['sensitiveScreens'] as List<dynamic>?) ?? const <dynamic>[])
+      ...((overrides['sensitiveScreens'] as List<dynamic>?) ??
+              const <dynamic>[])
           .cast<String>(),
     },
     networkHosts: <String>[
@@ -151,7 +152,8 @@ class _Labels {
     } else {
       final other = _byId[value];
       expect(other, isNull,
-          reason: '$where: $kind id already bound to label "$other", not "$label"');
+          reason:
+              '$where: $kind id already bound to label "$other", not "$label"');
       _byLabel[label] = value;
       _byId[value] = label;
     }
@@ -160,7 +162,8 @@ class _Labels {
 
 void _matchValue(Object? expected, Object? actual, String where) {
   if (expected is Map) {
-    expect(actual, isA<Map<dynamic, dynamic>>(), reason: '$where: expected object');
+    expect(actual, isA<Map<dynamic, dynamic>>(),
+        reason: '$where: expected object');
     final act = actual as Map<dynamic, dynamic>;
     expected.forEach((k, v) {
       if (v == _absent) {
@@ -221,7 +224,8 @@ Future<void> runScenario(Map<String, dynamic> scenario) async {
       reason: '$name: an event id was delivered twice');
 
   expect(delivered.length, expectedEvents.length,
-      reason: '$name: delivered ${delivered.map((d) => d.$1['type']).toList()}');
+      reason:
+          '$name: delivered ${delivered.map((d) => d.$1['type']).toList()}');
 
   final sessions = _Labels('session');
   final anons = _Labels('anon');
@@ -235,7 +239,8 @@ Future<void> runScenario(Map<String, dynamic> scenario) async {
       } else if (key == _anonKey) {
         anons.bind(value as String, envelope['anon_id'], where);
       } else if (value == _absent) {
-        expect(event.containsKey(key), isFalse, reason: '$where.$key must be absent');
+        expect(event.containsKey(key), isFalse,
+            reason: '$where.$key must be absent');
       } else {
         expect(event.containsKey(key), isTrue, reason: '$where.$key missing');
         _matchValue(value, event[key], '$where.$key');
@@ -275,7 +280,8 @@ Future<void> runScenario(Map<String, dynamic> scenario) async {
 }
 
 void main() {
-  final scenarios = jsonDecode(_findScenarios().readAsStringSync()) as List<dynamic>;
+  final scenarios =
+      jsonDecode(_findScenarios().readAsStringSync()) as List<dynamic>;
 
   group('conformance v1', () {
     for (final s in scenarios) {

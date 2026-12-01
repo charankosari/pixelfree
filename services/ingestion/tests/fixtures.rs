@@ -5,8 +5,8 @@ mod common;
 
 use std::path::PathBuf;
 
-use pixelfree_server::validation::BatchValidator;
 use common::*;
+use pixelfree_server::validation::BatchValidator;
 use serde_json::Value;
 
 fn fixture_dir(kind: &str) -> PathBuf {

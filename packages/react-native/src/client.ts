@@ -141,6 +141,14 @@ export class Pixelfree {
     return this.core.getConsent();
   }
 
+  /**
+   * The random, app-scoped analytics id (null before any consent). Show it in your privacy
+   * settings so users can request deletion of their data (server: POST …/deletion).
+   */
+  getAnonId(): string | null {
+    return this.core.getAnonId();
+  }
+
   /** Records a screen view. Consecutive duplicates (e.g. param-only navigation changes) are ignored. */
   screen(name: string, opts?: { layoutId?: string }): void {
     const id = toScreenId(name);

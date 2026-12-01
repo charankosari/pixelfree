@@ -1,8 +1,9 @@
 import { StrictMode, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createApi, type Connection, type Project } from './api';
+import { ApiError, createApi, login, type Connection, type Project } from './api';
 import { HeatmapView, IssuesView } from './components/Insights';
 import { PerformanceView } from './components/Performance';
+import { PrivacyView } from './components/Privacy';
 import { FunnelView, OverviewView, ScreensView, SessionsView } from './components/Views';
 import './styles.css';
 
@@ -20,28 +21,65 @@ function loadConn(): Connection | null {
 
 function Login({ onConnect }: { onConnect: (c: Connection) => void }) {
   const [baseUrl, setBaseUrl] = useState('http://localhost:8080');
+  const [mode, setMode] = useState<'account' | 'token'>('account');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [token, setToken] = useState('');
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    setError(undefined);
+    if (mode === 'token') {
+      onConnect({ baseUrl, token });
+      return;
+    }
+    setBusy(true);
+    try {
+      onConnect(await login(baseUrl, email.trim(), password));
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : `Cannot reach ${baseUrl}`);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <form
       className="card login"
       onSubmit={(e) => {
         e.preventDefault();
-        onConnect({ baseUrl, token });
+        void submit();
       }}
     >
       <div className="brand">pixelfree<small>Privacy-first mobile analytics</small></div>
       <label htmlFor="url">Server URL</label>
       <input id="url" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
-      <label htmlFor="token">Admin token</label>
-      <input id="token" type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="dev-admin-token" />
+      {mode === 'account' ? (
+        <>
+          <label htmlFor="email">Email</label>
+          <input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <label htmlFor="password">Password</label>
+          <input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </>
+      ) : (
+        <>
+          <label htmlFor="token">Admin token</label>
+          <input id="token" type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="ADMIN_TOKEN from the server config" />
+        </>
+      )}
+      {error && <div className="error" style={{ marginTop: 12 }}>{error}</div>}
       <div className="controls">
-        <button className="primary" type="submit" disabled={!token}>Connect</button>
+        <button className="primary" type="submit" disabled={busy || (mode === 'account' ? !email || !password : !token)}>
+          {busy ? 'Signing in…' : mode === 'account' ? 'Sign in' : 'Connect'}
+        </button>
+        <button type="button" className="linkish" onClick={() => setMode(mode === 'account' ? 'token' : 'account')}>
+          {mode === 'account' ? 'Use admin token instead' : 'Sign in with an account'}
+        </button>
       </div>
     </form>
   );
 }
 
-type Tab = 'overview' | 'sessions' | 'screens' | 'heatmaps' | 'issues' | 'performance' | 'funnel';
+type Tab = 'overview' | 'sessions' | 'screens' | 'heatmaps' | 'issues' | 'performance' | 'funnel' | 'privacy';
 const TABS: [Tab, string][] = [
   ['overview', 'Overview'],
   ['sessions', 'Sessions & replay'],
@@ -50,6 +88,7 @@ const TABS: [Tab, string][] = [
   ['issues', 'Issues'],
   ['performance', 'Performance'],
   ['funnel', 'Funnels'],
+  ['privacy', 'Team & privacy'],
 ];
 
 function App() {
@@ -76,7 +115,11 @@ function App() {
         setError(undefined);
         if (!ps.some((p) => p.id === project) && ps[0]) setProject(ps[0].id);
       },
-      (e: Error) => setError(`Could not load projects: ${e.message}`),
+      (e: Error) => {
+        // An expired or revoked session: back to the sign-in screen.
+        if (e instanceof ApiError && e.status === 401) disconnect();
+        else setError(`Could not load projects: ${e.message}`);
+      },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api]);
@@ -98,6 +141,7 @@ function App() {
     setConn(c);
   };
   const disconnect = () => {
+    if (api && conn?.email) void api.logout();
     try {
       localStorage.removeItem(CONN_KEY);
     } catch {
@@ -121,7 +165,8 @@ function App() {
         </nav>
         <div style={{ marginTop: 'auto' }}>
           {current && <p className="note">Project key<br /><code>{current.public_key}</code></p>}
-          <button onClick={disconnect}>Disconnect</button>
+          <p className="note">{conn?.email ?? 'admin token'}{current?.role ? ` · ${current.role}` : ''}</p>
+          <button onClick={disconnect}>{conn?.email ? 'Sign out' : 'Disconnect'}</button>
         </div>
       </aside>
       <main className="main">
@@ -130,7 +175,7 @@ function App() {
           <select value={project} onChange={(e) => setProject(e.target.value)} aria-label="project">
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
-          {tab !== 'sessions' && (
+          {tab !== 'sessions' && tab !== 'privacy' && (
             <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="date range">
               {[1, 7, 30, 90].map((d) => <option key={d} value={d}>Last {d} day{d > 1 ? 's' : ''}</option>)}
             </select>
@@ -154,6 +199,7 @@ function App() {
         )}
         {project && tab === 'screens' && <ScreensView api={api} project={project} days={days} />}
         {project && tab === 'funnel' && <FunnelView api={api} project={project} days={days} />}
+        {project && tab === 'privacy' && <PrivacyView api={api} project={project} role={current?.role ?? 'owner'} />}
       </main>
     </div>
   );

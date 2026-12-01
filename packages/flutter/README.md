@@ -27,17 +27,35 @@ import 'package:pixelfree/pixelfree.dart';
 import 'package:flutter/material.dart';
 
 Future<void> main() async {
+  final appStart = DateTime.now(); // optional: startup time from here
   WidgetsFlutterBinding.ensureInitialized();
-  await Pixelfree.setup(const AnalyticsConfig(
-    projectKey: 'pk_live_abc123',
-    endpoint: 'https://ingest.example.com',
-    appVersion: '1.2.0',
-    appBuild: '120',
-    // Taps and scrolls are dropped on these screens; screen_view is kept
-    // and marked `sensitive: true`. Custom events and errors are kept.
-    sensitiveScreens: {'login', 'checkout_payment'},
-  ));
+  await Pixelfree.setup(
+    const AnalyticsConfig(
+      projectKey: 'pk_live_abc123',
+      endpoint: 'https://ingest.example.com',
+      appVersion: '1.2.0',
+      appBuild: '120',
+      // Taps and scrolls are dropped on these screens; screen_view is kept
+      // and marked `sensitive: true`. Custom events and errors are kept.
+      sensitiveScreens: {'login', 'checkout_payment'},
+      // Opt-in per host for request summaries (diagnostics consent).
+      networkHosts: ['api.shop.com', '*.cdn.shop.com'],
+    ),
+    appStart: appStart,
+  );
   runApp(const ShopApp());
+}
+
+class ShopApp extends StatelessWidget {
+  const ShopApp({super.key});
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        navigatorObservers: [PixelfreeNavigatorObserver()],
+        // Auto-captures taps app-wide (see "Taps").
+        builder: (context, child) => PixelfreeTapObserver(child: child!),
+        routes: {/* ... */},
+      );
 }
 ```
 
@@ -93,6 +111,30 @@ PixelfreeNavigatorObserver(
 Or report screens manually: `Pixelfree.screen('product', layoutId: 'product_v2')`.
 
 ## Taps
+
+### Auto-captured taps
+
+Wrap the app root once in `PixelfreeTapObserver` (as in *Setup*) and completed
+taps are recorded everywhere, with no per-button wrapper. It is a raw
+`Listener` with `HitTestBehavior.translucent`, so it never enters the gesture
+arena and never changes how your widgets react.
+
+The `target_id` of an auto-captured tap is resolved without ever looking at
+text, semantics labels or widget names (protocol §4c):
+
+1. the id of the **smallest** `PixelfreeNode` / `AnalyticsTap` registered in the
+   current screen's `PixelfreeLayoutScope` whose box contains the tap; else
+2. `auto:c<col>r<row>`, the cell of a coarse 8 × 16 grid over the screen
+   (e.g. `auto:c3r12`).
+
+A movement > 10 logical px, a press longer than 600 ms or a second finger
+means "not a tap". Taps on an `AnalyticsTap` are recorded once, by the
+`AnalyticsTap`. Nothing is measured or sent without analytics consent; sensitive
+screens drop taps; coordinates are attached only with replay consent. Opt out
+with `Pixelfree.setup(config, autocaptureTaps: false)` (or
+`PixelfreeTapObserver(enabled: false, ...)`).
+
+### Explicit taps
 
 ```dart
 AnalyticsTap(
@@ -185,6 +227,81 @@ reported automatically with the error's `runtimeType` name only — existing
 handlers are chained. Disable with `Pixelfree.setup(config, captureErrors: false)`.
 Note: in obfuscated release builds the type name is obfuscated.
 
+## Network requests
+
+Request summaries are **opt-in per host** (`AnalyticsConfig.networkHosts`:
+exact hosts, or `*.example.com` for subdomains, not the apex) and need
+**diagnostics** consent. Use `PixelfreeHttpClient` wherever you use
+`package:http`:
+
+```dart
+final client = PixelfreeHttpClient(); // or PixelfreeHttpClient(myInnerClient)
+final res = await client.get(Uri.parse('https://api.shop.com/v2/users/12345/orders?token=abc'));
+// => request_summary {method: GET, host: api.shop.com,
+//      route: /v2/users/:id/orders, status_class: 2, duration_ms: 87}
+```
+
+Only the method, host, a **route template** (ids, UUIDs, hex, long or unusual
+segments become `:id`; at most 8 segments + `:rest`; query and fragment
+dropped), the status class (`2` for 2xx, ..., `0` for a network error) and the
+duration until the response headers arrived are recorded. Bodies, headers,
+query strings and full URLs never leave the device. Requests to other hosts
+and to the SDK's own endpoint pass through untouched and unmeasured.
+
+Using Dio? A small interceptor does the same (no extra dependency in this
+package):
+
+```dart
+class PixelfreeDioInterceptor extends Interceptor {
+  @override
+  void onRequest(RequestOptions o, RequestInterceptorHandler h) {
+    o.extra['pf_sw'] = Stopwatch()..start();
+    h.next(o);
+  }
+
+  void _record(RequestOptions o, int status) {
+    final sw = o.extra['pf_sw'] as Stopwatch?, core = Pixelfree.core;
+    final url = o.uri.toString();
+    if (sw != null && core != null && core.wantsRequest(url)) {
+      core.request(o.method, url, status, sw.elapsedMicroseconds / 1000);
+    }
+  }
+
+  @override
+  void onResponse(Response r, ResponseInterceptorHandler h) {
+    _record(r.requestOptions, r.statusCode ?? 0);
+    h.next(r);
+  }
+
+  @override
+  void onError(DioException e, ErrorInterceptorHandler h) {
+    _record(e.requestOptions, e.response?.statusCode ?? 0);
+    h.next(e);
+  }
+}
+// dio.interceptors.add(PixelfreeDioInterceptor());
+```
+
+(Skip your ingestion endpoint's host in `networkHosts`; the interceptor above
+does not exclude it.)
+
+## Performance
+
+With **diagnostics** consent:
+
+- **`startup_summary`** (`cold`, once per process): from `Pixelfree.setup`
+  (or the `appStart` you pass) to the end of the first frame that shows the
+  first screen. If diagnostics consent is granted later, it is sent then (once).
+- **`frame_summary`** per screen visit, emitted when the screen changes or the
+  app is hidden (only if frames were rendered): frames, `slow_frames`
+  (`FrameTiming.totalSpan` > 16.7 ms; includes frozen ones), `frozen_frames`
+  (> 700 ms) and the visit duration. Counted from
+  `SchedulerBinding.addTimingsCallback`; it carries the screen, so it also
+  needs analytics consent. Disable with `setup(config, captureFrames: false)`.
+
+Both carry `screen_id` only with analytics consent, like `error_summary`.
+Warm starts are not reported yet.
+
 ## What is collected
 
 | Collected (with consent) | Never collected |
@@ -197,6 +314,8 @@ Note: in obfuscated release builds the type name is obfuscated.
 | Scroll depth + duration | Error messages, stack traces |
 | Custom event names + validated props | Anything before consent |
 | Error *type* names, handled flag | URLs with parameters (screen ids must be stable names) |
+| Request method, host, route template, status class, duration (**allowlisted hosts + diagnostics only**) | Request/response bodies, headers, query strings, full URLs |
+| Startup time, per-screen frame counts (**diagnostics only**) | |
 | App version/build, platform, OS **major** version, form factor | |
 
 ## Lifecycle & delivery

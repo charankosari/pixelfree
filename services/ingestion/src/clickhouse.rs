@@ -17,9 +17,9 @@ use uuid::Uuid;
 
 use crate::model::EventRow;
 use crate::store::{
-    AnalyticsStore, DayStats, DeadTap, EventSink, FunnelStep, HeatmapCell, HeatmapData, RageTap,
-    ScreenStats, SessionEvent, SessionSummary, StoreError, StoreResult, TargetTaps, Totals,
-    UxIssues, ErrorStats, FrameStats, PerformanceReport, RequestStats, StartupStats,
+    AnalyticsStore, DayStats, DeadTap, ErrorStats, EventEraser, EventSink, FrameStats, FunnelStep,
+    HeatmapCell, HeatmapData, PerformanceReport, RageTap, RequestStats, ScreenStats, SessionEvent,
+    SessionSummary, StartupStats, StoreError, StoreResult, TargetTaps, Totals, UxIssues,
 };
 
 // Heatmap / UX-issue queries live in `src/sql/` so that
@@ -693,5 +693,83 @@ mod tests {
             assert!(sql.contains("{from_date:Date}"));
         }
         assert!(HEATMAP_CELLS_SQL.contains("screen_id = {screen_id:String}"));
+    }
+}
+
+// ---------------------------------------------------------------- deletion
+
+#[derive(Deserialize)]
+struct CountRow {
+    n: u64,
+}
+
+impl ClickHouse {
+    /// Run a non-SELECT statement (e.g. an `ALTER TABLE … DELETE` mutation)
+    /// with typed parameters. Mutations are asynchronous: the call returns
+    /// once ClickHouse has accepted it (`mutations_sync = 0`).
+    async fn exec(&self, sql: &str, params: Params) -> StoreResult<()> {
+        let mut p: Params = params
+            .into_iter()
+            .map(|(k, v)| (format!("param_{k}"), v))
+            .collect();
+        p.push(("mutations_sync".into(), "0".into()));
+        self.send(p, sql.to_string()).await.map(|_| ())
+    }
+
+    async fn count(&self, sql: &str, params: Params) -> StoreResult<u64> {
+        Ok(self
+            .select::<CountRow>(sql, params)
+            .await?
+            .first()
+            .map_or(0, |r| r.n))
+    }
+}
+
+fn anon(a: Uuid) -> (String, String) {
+    ("anon_id".into(), a.to_string())
+}
+
+fn days_param(days: u32) -> (String, String) {
+    ("days".into(), days.to_string())
+}
+
+#[async_trait]
+impl EventEraser for ClickHouse {
+    async fn count_anon_events(&self, project: Uuid, anon_id: Uuid) -> StoreResult<u64> {
+        self.count(
+            "SELECT count() AS n FROM events FINAL
+             WHERE project_id = {project_id:UUID} AND anon_id = {anon_id:UUID}",
+            vec![pid(project), anon(anon_id)],
+        )
+        .await
+    }
+
+    async fn delete_anon_events(&self, project: Uuid, anon_id: Uuid) -> StoreResult<()> {
+        self.exec(
+            "ALTER TABLE events DELETE
+             WHERE project_id = {project_id:UUID} AND anon_id = {anon_id:UUID}",
+            vec![pid(project), anon(anon_id)],
+        )
+        .await
+    }
+
+    async fn count_older_than(&self, project: Uuid, days: u32) -> StoreResult<u64> {
+        self.count(
+            "SELECT count() AS n FROM events FINAL
+             WHERE project_id = {project_id:UUID}
+               AND server_ts < now64(3) - toIntervalDay({days:UInt32})",
+            vec![pid(project), days_param(days)],
+        )
+        .await
+    }
+
+    async fn delete_older_than(&self, project: Uuid, days: u32) -> StoreResult<()> {
+        self.exec(
+            "ALTER TABLE events DELETE
+             WHERE project_id = {project_id:UUID}
+               AND server_ts < now64(3) - toIntervalDay({days:UInt32})",
+            vec![pid(project), days_param(days)],
+        )
+        .await
     }
 }

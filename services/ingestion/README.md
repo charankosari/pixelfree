@@ -6,7 +6,8 @@ The wire contract is [`protocol/README.md`](../../protocol/README.md) and
 [`protocol/schema/batch.v1.schema.json`](../../protocol/schema/batch.v1.schema.json)
 (embedded into the binary at compile time).
 
-Storage: events → ClickHouse (HTTP interface), projects/keys → Postgres.
+Storage: events → ClickHouse (HTTP interface); projects/keys, users, memberships, login
+sessions and the audit log → Postgres.
 
 ## Run
 
@@ -41,7 +42,7 @@ cargo clippy --all-targets -- -D warnings
 
 | Env var | Default | Notes |
 |---|---|---|
-| `ADMIN_TOKEN` | — (**required**) | Bearer token for `/v1/admin`. The server refuses to start without it. |
+| `ADMIN_TOKEN` | — (**required**) | Superuser bearer token for `/v1/admin` and `/v1/auth` (users log in with sessions instead). The server refuses to start without it. |
 | `BIND_ADDR` | `0.0.0.0:8080` | |
 | `DATABASE_URL` | `postgres://pixelfree:pixelfree@localhost:5432/pixelfree` | Pool connects lazily; requests return 503 until reachable. |
 | `CLICKHOUSE_URL` | `http://localhost:8123` | HTTP interface. Plain HTTP only in this MVP (no TLS compiled in). |
@@ -94,9 +95,146 @@ gzip -c /tmp/batch.json | curl -s localhost:8080/v1/events/batch \
 # {"accepted":1,"rejected":[]}
 ```
 
+## Accounts & authorization
+
+Every `/v1/admin/*` endpoint and `/v1/auth/{me,logout}` take `Authorization: Bearer <token>`,
+where the token is either
+
+- **`ADMIN_TOKEN`** — superuser (all projects, all operations). For scripts, tests and
+  bootstrapping; audit actor `admin-token`.
+- **a session token** from `POST /v1/auth/login` — a dashboard user. Tokens are 32
+  random bytes (base64url, 43 chars); only their SHA-256 is stored in Postgres
+  (`auth_sessions`). Sessions expire after **7 days**; expired rows are purged hourly.
+
+Users live in Postgres (`users`: email stored lower-cased, argon2id password hash with
+the `argon2` crate's default parameters, minimum password length 10). Users with
+`is_admin = true` act as superusers. Everybody else only sees projects they have a
+**membership** in:
+
+| Capability | viewer | owner | superuser (`ADMIN_TOKEN` / `is_admin`) |
+|---|:-:|:-:|:-:|
+| `GET /projects` (only accessible projects, with `role`) | ✓ | ✓ | ✓ (all, role `owner`) |
+| overview, sessions, session events, screens, funnel, heatmap, issues, performance | ✓ | ✓ | ✓ |
+| `GET …/settings`, `GET …/audit` | ✓ | ✓ | ✓ |
+| `GET/POST …/members`, `DELETE …/members/{user_id}` | — (403) | ✓ | ✓ |
+| `PUT …/settings`, `POST …/deletion` | — (403) | ✓ | ✓ |
+| `POST /projects`, `POST /users` | — (403) | — (403) | ✓ |
+
+Status codes: **401** missing / invalid / expired token, **403** insufficient role,
+**404** for projects the caller is not a member of (indistinguishable from a
+non-existent project). A user who creates a project (`is_admin` users only) becomes its
+owner. Every project keeps at least one owner (**409** otherwise).
+
+Every membership change, settings change, data deletion, retention run and user creation
+is written to `audit_log` (Postgres) with the actor's email, `admin-token`, `retention`
+or `cli`.
+
+### Bootstrap the first user (CLI)
+
+The binary has a one-shot subcommand that writes directly to Postgres (`DATABASE_URL`,
+same default as the server), prints the new user id and exits (exit 1 on a duplicate
+email, 2 on usage errors):
+
+```sh
+# local
+DATABASE_URL=postgres://pixelfree:pixelfree@localhost:5432/pixelfree \
+  cargo run --release -- create-user --email you@example.com --password 'at-least-10-chars' --admin
+# inside the compose stack (the distroless image has no shell, exec the binary directly)
+docker compose -f infra/docker-compose.yml exec server \
+  /pixelfree-server create-user --email you@example.com --password 'at-least-10-chars' --admin
+```
+
+Alternatively `POST /v1/admin/users` with `ADMIN_TOKEN`. Existing databases need
+[`infra/postgres/migrations/002_users.sql`](../../infra/postgres/migrations/002_users.sql)
+(idempotent; fresh databases get it from `init.sql`):
+
+```sh
+docker compose -f infra/docker-compose.yml exec -T postgres \
+  psql -U pixelfree -d pixelfree < infra/postgres/migrations/002_users.sql
+```
+
+The local dev database has the login **`demo@pixelfree.dev` / `pixelfree-demo-1`**
+(owner of the demo project) — created by hand, not by `init.sql`.
+
+### `/v1/auth`
+
+CORS: any origin, `Authorization` + `Content-Type` headers (same as `/v1/admin`).
+
+| Method & path | Description |
+|---|---|
+| `POST /v1/auth/login` `{"email","password"}` | **200** `{"token","expires_at","user":{"id","email","is_admin"}}`; **401** `{"error":"invalid credentials"}` for unknown email *and* wrong password (unknown emails still run a dummy argon2 verify so timing is similar); **429** + `Retry-After` after 10 failed attempts for that email within 15 min (in-memory, per process; a success resets the counter) |
+| `POST /v1/auth/logout` | **204**, deletes the caller's session (no-op for `ADMIN_TOKEN`) |
+| `GET /v1/auth/me` | `{"user":{"id","email","is_admin"},"projects":[{"id","name","public_key","created_at","role"}]}`; for `ADMIN_TOKEN`: `user = {"id":null,"email":"admin-token","is_admin":true}` and all projects as `owner` |
+
+```sh
+TOKEN=$(curl -s localhost:8080/v1/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"demo@pixelfree.dev","password":"pixelfree-demo-1"}' | jq -r .token)
+curl -s -H "Authorization: Bearer $TOKEN" localhost:8080/v1/auth/me
+curl -s -X POST -H "Authorization: Bearer $TOKEN" localhost:8080/v1/auth/logout   # 204
+```
+
+### Users & members
+
+| Method & path | Who | Description |
+|---|---|---|
+| `POST /v1/admin/users` `{"email","password","is_admin"?}` | superuser | **201** `{"id","email","is_admin"}`; **409** duplicate email; **400** invalid email / password < 10 chars |
+| `GET /v1/admin/projects/{id}/members` | owner | `[{"user_id","email","role"}]` |
+| `POST /v1/admin/projects/{id}/members` `{"email","role"}` | owner | add a user or change their role (`owner`/`viewer`) → **201** `{"user_id","email","role"}`; **404** no such user; **409** would demote the last owner |
+| `DELETE /v1/admin/projects/{id}/members/{user_id}` | owner | **204**; **404** not a member; **409** last owner |
+
+```sh
+T='Authorization: Bearer dev-admin-token'; P=00000000-0000-4000-8000-000000000001
+curl -s -H "$T" -H 'Content-Type: application/json' localhost:8080/v1/admin/users \
+  -d '{"email":"ann@example.com","password":"correct-horse-1"}'
+curl -s -H "$T" -H 'Content-Type: application/json' localhost:8080/v1/admin/projects/$P/members \
+  -d '{"email":"ann@example.com","role":"viewer"}'
+curl -s -H "$T" localhost:8080/v1/admin/projects/$P/members
+curl -s -X DELETE -H "$T" localhost:8080/v1/admin/projects/$P/members/<user_id>
+```
+
+### Privacy operations: deletion, retention, audit
+
+| Method & path | Who | Description |
+|---|---|---|
+| `POST /v1/admin/projects/{id}/deletion` `{"anon_id":"<uuid>"}` | owner | "Delete my data" (GDPR / DPDP): **202** `{"status":"accepted","anon_id","events_matched"}`; **400** if `anon_id` is not a UUID |
+| `GET /v1/admin/projects/{id}/settings` | viewer | `{"retention_days": n \| null, "max_retention_days": 90}` |
+| `PUT /v1/admin/projects/{id}/settings` `{"retention_days": n \| null}` | owner | `n` integer 1..=90, or `null` = table default (90 days); the key is required; **400** otherwise. Returns the new settings |
+| `GET /v1/admin/projects/{id}/audit?limit=100` | viewer | `[{"at","actor","action","details"}]` newest first, `limit` 1..=500 |
+
+```sh
+curl -s -H "$T" -H 'Content-Type: application/json' localhost:8080/v1/admin/projects/$P/deletion \
+  -d '{"anon_id":"a3f1c2d4-0000-4000-8000-000000000001"}'
+# {"status":"accepted","anon_id":"a3f1c2d4-…","events_matched":42}
+curl -s -X PUT -H "$T" -H 'Content-Type: application/json' localhost:8080/v1/admin/projects/$P/settings \
+  -d '{"retention_days":30}'
+curl -s -H "$T" "localhost:8080/v1/admin/projects/$P/audit?limit=20"
+```
+
+Semantics:
+
+- **Deletion** counts the install's events (`FINAL`), then issues
+  `ALTER TABLE events DELETE WHERE project_id = {p:UUID} AND anon_id = {a:UUID}` and
+  returns without waiting. ClickHouse **mutations are asynchronous**: the rows disappear
+  once the mutation has rewritten the affected parts (seconds to minutes; watch
+  `system.mutations`). The request is audited (`data.delete`, with `anon_id` and
+  `events_matched`). Events for that `anon_id` that arrive *after* the request (e.g. a
+  delayed SDK retry) are not covered — re-issue the request if needed. The app must
+  send the user's `anon_id` (the SDK's install id) to you; the server has no other way
+  to identify a person.
+- **Retention**: a background task runs ~1 minute after start and then hourly. For each
+  project with `retention_days`, it counts events with
+  `server_ts < now() - INTERVAL n DAY` and, only if any match, issues the corresponding
+  `ALTER TABLE events DELETE` mutation (also asynchronous) and writes an audit entry
+  (actor `retention`, action `retention.delete`). Independently, the table TTL drops
+  everything 90 days after the device timestamp (`client_ts`).
+- **Out of scope**: backups / snapshots of ClickHouse or Postgres are not touched by
+  either mechanism — if you keep backups, their retention must be handled separately.
+  Postgres holds no event data (only accounts, projects, audit log).
+
 ## Admin API — `/v1/admin`
 
-All endpoints require `Authorization: Bearer $ADMIN_TOKEN` and allow any origin (CORS).
+All endpoints require a bearer token (see [Accounts & authorization](#accounts--authorization))
+and allow any origin (CORS).
 Project-scoped endpoints return 400 for a malformed id and 404 for an unknown project;
 every ClickHouse query is filtered by that project id and uses `FINAL`, so results are
 exact even while retried duplicates have not been merged yet. All user values are bound
@@ -109,8 +247,8 @@ T='Authorization: Bearer dev-admin-token'; P=00000000-0000-4000-8000-00000000000
 
 | Method & path | Description |
 |---|---|
-| `GET /projects` | `{"projects":[{id,name,public_key,created_at}]}` |
-| `POST /projects` `{"name":"My app"}` | **201** with the new project and a generated `pk_<32 hex>` key |
+| `GET /projects` | `{"projects":[{id,name,public_key,created_at,role}]}` — only projects the caller can access |
+| `POST /projects` `{"name":"My app"}` | superuser only; **201** with the new project (incl. `role`) and a generated `pk_<32 hex>` key |
 | `GET /projects/{id}/overview?days=7` | `{project_id, days, series:[{day,sessions,users,events}], totals:{sessions,users,events}}` — `series` is dense (zero-filled), `days` 1..90 |
 | `GET /projects/{id}/sessions?limit=50&before=<ms>` | `{sessions:[{session_id,anon_id,start_ts,end_ts,duration_ms,event_count,screen_count,platform,ui_toolkit,app_version}], next_before}` newest first; pass `next_before` as `before` for the next page |
 | `GET /projects/{id}/sessions/{session_id}/events` | `{session_id, events:[…]}` ordered by `seq`; 404 if empty |
@@ -118,6 +256,8 @@ T='Authorization: Bearer dev-admin-token'; P=00000000-0000-4000-8000-00000000000
 | `POST /projects/{id}/funnel` | see below |
 | `GET /projects/{id}/heatmap?screen_id=home&days=7` | tap heatmap of one screen, see below |
 | `GET /projects/{id}/issues?days=7` | suspected rage taps / dead taps, see below |
+| `GET /projects/{id}/performance?days=7` | `{days, requests, startup, frames, errors}` |
+| members, settings, deletion, audit | see [Accounts & authorization](#accounts--authorization) |
 
 ```sh
 curl -s -H "$T" localhost:8080/v1/admin/projects

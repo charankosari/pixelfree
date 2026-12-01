@@ -7,15 +7,18 @@ collected.
 
 | Area | Path | Status |
 |---|---|---|
-| Protocol v1 (contract for every SDK) | [`protocol/`](protocol/) | ✅ spec, JSON Schema, 27 conformance scenarios (offline queue, layout keyframes) |
-| JS core engine | [`packages/js-core`](packages/js-core) | ✅ 44 tests: conformance, persistence, gzip transport, layout keyframes |
-| React Native / Expo SDK | [`packages/react-native`](packages/react-native) | ✅ RN 0.76–0.88, React 18/19; verified on Android (offline queue, gzip, wireframe replay with taps inside captured boxes) |
-| Flutter SDK | [`packages/flutter`](packages/flutter) | ✅ `flutter analyze` clean; 139 tests incl. all 27 conformance scenarios and layout widget tests |
-| Ingestion + query API (Rust/Axum) | [`services/ingestion`](services/ingestion) | ✅ 44 tests; verified end-to-end (dedup, gzip, auth, per-event rejection, layout storage) |
-| Infra (ClickHouse, Postgres, Docker Compose) | [`infra/`](infra/) | ✅ `docker compose -f infra/docker-compose.yml up -d --build` |
-| Dashboard (React) | [`dashboard/`](dashboard/) | ✅ overview, sessions + **real wireframe replay** from captured layouts, screens, funnels |
-| Expo example shop app | [`examples/expo-shop`](examples/expo-shop) | ✅ bundles with Metro; consent banner, replay indicator, sensitive screen |
-| Android (Kotlin/Java), iOS (Swift), web | `packages/android`, … | ⏳ later — each must pass `protocol/fixtures/conformance` |
+| Protocol v1 (contract for every SDK) | [`protocol/`](protocol/) | ✅ spec, JSON Schema, **31 conformance scenarios** (offline queue, layout keyframes, auto taps, network/perf) |
+| JS core engine | [`packages/js-core`](packages/js-core) | ✅ 48 tests: conformance, persistence, gzip, layout, route templating |
+| React Native / Expo SDK | [`packages/react-native`](packages/react-native) | ✅ RN 0.76–0.88, React 18/19; auto taps, wireframe replay, XHR/fetch summaries, startup; verified on Android |
+| Flutter SDK | [`packages/flutter`](packages/flutter) | ✅ 196 tests incl. all 31 scenarios; auto taps, wireframe replay, http client, startup, frame stats |
+| Android SDK (Kotlin/Java) | [`packages/android`](packages/android) | 🚧 in progress |
+| Ingestion + query API (Rust/Axum) | [`services/ingestion`](services/ingestion) | ✅ heatmaps, rage/dead taps, performance, funnels, replay; dedup, gzip, per-event validation |
+| Accounts, roles, deletion, retention | [`services/ingestion`](services/ingestion) | 🚧 in progress |
+| Infra (ClickHouse, Postgres, Docker Compose) | [`infra/`](infra/) | ✅ `docker compose -f infra/docker-compose.yml up -d --build`; migrations in `infra/*/migrations` |
+| Dashboard (React) | [`dashboard/`](dashboard/) | ✅ overview, sessions + **wireframe replay**, screens, **heatmaps**, **issues**, **performance**, funnels, team & privacy |
+| Expo example shop app | [`examples/expo-shop`](examples/expo-shop) | ✅ consent banner, replay indicator, sensitive screen, layout scopes, dead-tap demo |
+| Traffic simulator | [`examples/simulator`](examples/simulator) | ✅ realistic sessions incl. layouts, rage/dead taps, network, frames |
+| iOS (Swift), web | — | ⏳ next — each must pass `protocol/fixtures/conformance` |
 
 ## How the pieces fit
 

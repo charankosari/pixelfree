@@ -196,7 +196,12 @@ String? validateEvent(Map<String, Object?> e) {
     return 'invalid purpose';
   }
 
-  for (final k in const ['screen_id', 'prev_screen_id', 'layout_id', 'target_id']) {
+  for (final k in const [
+    'screen_id',
+    'prev_screen_id',
+    'layout_id',
+    'target_id'
+  ]) {
     if (e.containsKey(k) && !isIdentifier(e[k])) return 'invalid $k';
   }
   if (e.containsKey('sensitive') && e['sensitive'] is! bool) {

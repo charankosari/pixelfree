@@ -295,7 +295,8 @@ mod layout_tests {
     #[test]
     fn non_layout_events_have_empty_layout() {
         let env = Envelope::from_validated(&serde_json::json!({}));
-        let row = EventRow::from_validated(Uuid::nil(), &env, &serde_json::json!({"type": "tap"}), 0);
+        let row =
+            EventRow::from_validated(Uuid::nil(), &env, &serde_json::json!({"type": "tap"}), 0);
         assert!(row.layout.is_empty());
     }
 }

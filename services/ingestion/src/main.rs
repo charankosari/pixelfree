@@ -1,9 +1,11 @@
 use std::sync::Arc;
 
+use pixelfree_server::auth::{LoginLimiter, check_password_policy, hash_password, normalize_email};
 use pixelfree_server::clickhouse::ClickHouse;
 use pixelfree_server::config::Config;
 use pixelfree_server::limits::{KeyCache, RateLimiter};
 use pixelfree_server::postgres::Postgres;
+use pixelfree_server::store::AccountStore;
 use pixelfree_server::validation::BatchValidator;
 use pixelfree_server::{AppState, router};
 use tracing_subscriber::EnvFilter;
@@ -19,6 +21,11 @@ async fn main() -> anyhow::Result<()> {
             .init();
     } else {
         tracing_subscriber::fmt().with_env_filter(filter).init();
+    }
+
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("create-user") {
+        std::process::exit(create_user_cli(&args[1..]).await);
     }
 
     let cfg = match Config::from_env() {
@@ -41,9 +48,12 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let state = Arc::new(AppState {
-        projects: pg,
+        projects: pg.clone(),
         sink: ch.clone(),
-        analytics: ch,
+        analytics: ch.clone(),
+        accounts: pg,
+        eraser: ch,
+        login_limiter: LoginLimiter::default(),
         key_cache: KeyCache::new(cfg.key_cache_ttl),
         rate_limiter: RateLimiter::new(cfg.rate_limit_per_sec, cfg.rate_limit_burst),
         validator: BatchValidator::new(),
@@ -51,12 +61,84 @@ async fn main() -> anyhow::Result<()> {
         heatmap_min_sessions: cfg.heatmap_min_sessions,
     });
 
+    pixelfree_server::privacy::spawn_retention(state.accounts.clone(), state.eraser.clone());
+
     let listener = tokio::net::TcpListener::bind(&cfg.bind_addr).await?;
     tracing::info!(addr = %cfg.bind_addr, "pixelfree-server listening");
     axum::serve(listener, router(state))
         .with_graceful_shutdown(shutdown())
         .await?;
     Ok(())
+}
+
+/// `pixelfree-server create-user --email E --password P [--admin]`: creates a
+/// user directly in Postgres (`DATABASE_URL`), prints its id. Exit code 0 on
+/// success, 1 on failure (e.g. duplicate email), 2 on usage errors.
+async fn create_user_cli(args: &[String]) -> i32 {
+    const USAGE: &str =
+        "usage: pixelfree-server create-user --email <email> --password <password> [--admin]";
+    let (mut email, mut password, mut admin) = (None, None, false);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--email" => email = it.next().cloned(),
+            "--password" => password = it.next().cloned(),
+            "--admin" => admin = true,
+            _ => {
+                eprintln!(
+                    "unknown argument {a:?}
+{USAGE}"
+                );
+                return 2;
+            }
+        }
+    }
+    let (Some(email), Some(password)) = (email, password) else {
+        eprintln!("{USAGE}");
+        return 2;
+    };
+    let Some(email) = normalize_email(&email) else {
+        eprintln!("invalid email");
+        return 2;
+    };
+    if let Err(e) = check_password_policy(&password) {
+        eprintln!("{e}");
+        return 2;
+    }
+    let url = std::env::var("DATABASE_URL")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "postgres://pixelfree:pixelfree@localhost:5432/pixelfree".into());
+    let result = async {
+        let pg = Postgres::connect_lazy(&url)?;
+        let phc = hash_password(&password)?;
+        let user = pg.create_user(&email, &phc, admin).await?;
+        if let Some(u) = &user {
+            pg.audit(
+                None,
+                "cli",
+                "user.create",
+                serde_json::json!({ "user_id": u.id, "email": u.email, "is_admin": u.is_admin }),
+            )
+            .await?;
+        }
+        anyhow::Ok(user)
+    }
+    .await;
+    match result {
+        Ok(Some(u)) => {
+            println!("{}", u.id);
+            0
+        }
+        Ok(None) => {
+            eprintln!("a user with this email already exists");
+            1
+        }
+        Err(e) => {
+            eprintln!("create-user failed: {e}");
+            1
+        }
+    }
 }
 
 async fn shutdown() {

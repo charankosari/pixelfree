@@ -55,7 +55,9 @@ Widget _twoNodeScreen(AnalyticsCore core) => _app(PixelfreeLayoutScope(
           width: 368,
           height: 48,
           child: PixelfreeNode(
-              id: 'add_to_cart', kind: 'button', child: const SizedBox.expand()),
+              id: 'add_to_cart',
+              kind: 'button',
+              child: const SizedBox.expand()),
         ),
       ]),
     ));
@@ -150,9 +152,7 @@ void main() {
           children: [
             const SizedBox(height: 400),
             PixelfreeNode(
-                id: 'card_1',
-                kind: 'card',
-                child: const SizedBox(height: 160)),
+                id: 'card_1', kind: 'card', child: const SizedBox(height: 160)),
             const SizedBox(height: 2000),
           ],
         ),
@@ -192,10 +192,14 @@ void main() {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               PixelfreeNode(
-                  id: 'a', kind: 'text', child: const SizedBox(width: 100, height: 80)),
+                  id: 'a',
+                  kind: 'text',
+                  child: const SizedBox(width: 100, height: 80)),
               if (showSecond)
                 PixelfreeNode(
-                    id: 'b', kind: 'image', child: const SizedBox(width: 100, height: 80)),
+                    id: 'b',
+                    kind: 'image',
+                    child: const SizedBox(width: 100, height: 80)),
             ],
           ),
         ));
@@ -217,8 +221,12 @@ void main() {
       screenId: 'product',
       core: h.core,
       child: Column(children: [
-        PixelfreeNode(id: 'empty', kind: 'other', child: const SizedBox.shrink()),
-        PixelfreeNode(id: 'real', kind: 'text', child: const SizedBox(width: 8, height: 8)),
+        PixelfreeNode(
+            id: 'empty', kind: 'other', child: const SizedBox.shrink()),
+        PixelfreeNode(
+            id: 'real',
+            kind: 'text',
+            child: const SizedBox(width: 8, height: 8)),
       ]),
     )));
     await _settleCapture(tester);
@@ -272,7 +280,14 @@ void main() {
     final kfs = await _keyframes(h);
     expect(kfs.map((k) => k['screen_id']), ['home', 'detail']);
     expect(kfs[1]['nodes'], [
-      {'id': 'detail_box', 'kind': 'container', 'x': 0, 'y': 0.5, 'w': 1, 'h': 0.1},
+      {
+        'id': 'detail_box',
+        'kind': 'container',
+        'x': 0,
+        'y': 0.5,
+        'w': 1,
+        'h': 0.1
+      },
     ]);
     h.core.dispose();
   });

@@ -10,6 +10,10 @@ use axum::body::Body;
 use axum::http::{Request, Response};
 use chrono::{NaiveDate, Utc};
 use http_body_util::BodyExt;
+mod accounts;
+pub use accounts::{FakeAccounts, FakeEraser};
+
+use pixelfree_server::auth::{LoginLimiter, hash_password, new_token, session_expiry};
 use pixelfree_server::limits::{KeyCache, RateLimiter};
 use pixelfree_server::model::EventRow;
 use pixelfree_server::store::*;
@@ -137,6 +141,7 @@ pub struct FakeAnalytics {
     /// Arguments of the last `heatmap` call: (screen_id, min_sessions).
     pub heatmap_args: Mutex<Option<(String, u64)>>,
     pub issues: Mutex<UxIssues>,
+    pub performance: Mutex<PerformanceReport>,
 }
 
 #[async_trait]
@@ -209,16 +214,69 @@ pub struct Harness {
     pub projects: Arc<FakeProjects>,
     pub sink: Arc<FakeSink>,
     pub analytics: Arc<FakeAnalytics>,
+    pub accounts: Arc<FakeAccounts>,
+    pub eraser: Arc<FakeEraser>,
+}
+
+impl Harness {
+    /// Create a user with `password` (argon2id) directly in the fake store.
+    pub fn add_user(&self, email: &str, password: &str, is_admin: bool) -> User {
+        let u = User {
+            id: Uuid::new_v4(),
+            email: email.to_lowercase(),
+            is_admin,
+        };
+        let h = hash_password(password).unwrap();
+        self.accounts.users.lock().unwrap().push((u.clone(), h));
+        u
+    }
+    /// A valid session token for `user` (bypasses login).
+    pub fn session(&self, user: &User) -> String {
+        let (token, hash) = new_token();
+        self.accounts
+            .sessions
+            .lock()
+            .unwrap()
+            .push((hash, user.id, session_expiry(Utc::now())));
+        token
+    }
+    pub fn add_member(&self, project: Uuid, user: &User, role: Role) {
+        self.accounts
+            .members
+            .lock()
+            .unwrap()
+            .push((project, user.id, role));
+    }
+    /// User with a placeholder hash (cannot log in) plus a session token.
+    pub fn user_with_session(&self, email: &str, is_admin: bool) -> (User, String) {
+        let u = User {
+            id: Uuid::new_v4(),
+            email: email.into(),
+            is_admin,
+        };
+        self.accounts
+            .users
+            .lock()
+            .unwrap()
+            .push((u.clone(), "x".into()));
+        let t = self.session(&u);
+        (u, t)
+    }
 }
 
 pub fn harness_with(projects: FakeProjects, rate_per_sec: f64, burst: f64) -> Harness {
     let projects = Arc::new(projects);
     let sink = Arc::new(FakeSink::default());
     let analytics = Arc::new(FakeAnalytics::default());
+    let accounts = Arc::new(FakeAccounts::default());
+    let eraser = Arc::new(FakeEraser::default());
     let state = Arc::new(AppState {
         projects: projects.clone(),
         sink: sink.clone(),
         analytics: analytics.clone(),
+        accounts: accounts.clone(),
+        eraser: eraser.clone(),
+        login_limiter: LoginLimiter::default(),
         key_cache: KeyCache::new(Duration::from_secs(30)),
         rate_limiter: RateLimiter::new(rate_per_sec, burst),
         validator: BatchValidator::new(),
@@ -230,6 +288,8 @@ pub fn harness_with(projects: FakeProjects, rate_per_sec: f64, burst: f64) -> Ha
         projects,
         sink,
         analytics,
+        accounts,
+        eraser,
     }
 }
 

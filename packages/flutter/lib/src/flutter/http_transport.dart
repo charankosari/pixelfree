@@ -41,8 +41,9 @@ class HttpTransport implements Transport {
           headers['Content-Encoding'] = 'gzip';
         }
       }
-      final res =
-          await _client.post(_uri, headers: headers, body: body).timeout(timeout);
+      final res = await _client
+          .post(_uri, headers: headers, body: body)
+          .timeout(timeout);
       return TransportResult(
         res.statusCode,
         retryAfter: parseRetryAfter(res.headers['retry-after']),

@@ -23,7 +23,8 @@ String platformName() {
 String? osMajorVersion() {
   try {
     if (Platform.isIOS || Platform.isMacOS) {
-      final m = RegExp(r'Version (\d+)').firstMatch(Platform.operatingSystemVersion);
+      final m =
+          RegExp(r'Version (\d+)').firstMatch(Platform.operatingSystemVersion);
       return m?.group(1);
     }
   } catch (_) {}

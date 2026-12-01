@@ -5,15 +5,19 @@ edition = "2024"
 
 [dependencies]
 anyhow = "1.0.105"
+argon2 = "0.5.3"
 async-trait = "0.1.92"
 axum = "0.8.9"
+base64 = "0.22.1"
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std", "serde"] }
 flate2 = "1.1.11"
 http-body-util = "0.1.5"
 jsonschema = { version = "0.64.0", default-features = false }
+password-hash = { version = "0.5.0", features = ["getrandom"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "query"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+sha2 = "0.10.9"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "chrono"] }
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["full"] }
@@ -24,3 +28,9 @@ uuid = { version = "1.29.3", features = ["v4", "serde"] }
 
 [dev-dependencies]
 tower = { version = "0.5.3", features = ["util"] }
+
+# argon2 is far too slow unoptimised; keep debug builds/tests responsive.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
