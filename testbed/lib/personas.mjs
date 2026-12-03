@@ -106,11 +106,12 @@ export const PERSONAS = {
   },
 
   subway_rider: {
-    about: 'Shops with no network (ingestion unreachable); connection returns before the app is backgrounded.',
+    about: 'Shops with no network; connection returns, they put the phone away, and open the app again later.',
     consent: 'all',
     notifications: 'allow', signUp: true,
     maxSteps: 22,
     network: { offlineFromStep: 0, onlineAtEnd: true },
+    reopenLater: true,
     expect: { lossless: true },
     next: (...a) => PERSONAS.buyer.next(...a),
   },

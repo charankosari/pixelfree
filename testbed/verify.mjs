@@ -98,7 +98,9 @@ export async function verifyRun(dir, { server, token = 'dev-admin-token', log = 
       const need = s.rage ? 3 : expectedTaps.filter((x) => x.tap === s.tap).length;
       if (n < need) missing.push(`${s.tap} (${n}/${need})`);
     }
-    check(checks, 'every real tap recorded with the right target', missing.length === 0, missing.length ? `missing: ${[...new Set(missing)].join(', ')}` : `${taps.length} taps`);
+    check(checks, 'every real tap recorded with the right target', missing.length === 0,
+      missing.length ? `missing: ${[...new Set(missing)].join(', ')}${lossy ? ' (unsent events are purged on revoke, by design)' : ''}` : `${taps.length} taps`,
+      lossy ? 'info' : 'fail');
     const autoGrid = taps.filter((t) => t.target_id.startsWith('auto:')).length;
     check(checks, 'taps resolved to named targets', autoGrid <= Math.max(1, taps.length * 0.2), `${autoGrid}/${taps.length} fell back to grid cells`, 'warn');
     const sensTaps = events.filter((e) => e.screen_id === 'payment' && ['tap', 'scroll_summary', 'layout_keyframe'].includes(e.type));
@@ -134,7 +136,7 @@ export async function verifyRun(dir, { server, token = 'dev-admin-token', log = 
     for (const name of new Set(run.steps.filter((s) => s.custom).map((s) => s.custom))) {
       const want = run.steps.filter((s) => s.custom === name).length;
       const got = live.filter((e) => e.type === 'custom' && e.name === name).length;
-      check(checks, `custom event "${name}" counted exactly`, got === want, `${got}/${want}`);
+      check(checks, `custom event "${name}" counted exactly`, got === want || (lossy && got <= want), `${got}/${want}`);
     }
     const wantErr = run.steps.filter((s) => s.error).length;
     const gotErr = live.filter((e) => e.type === 'error_summary').length;
@@ -146,6 +148,12 @@ export async function verifyRun(dir, { server, token = 'dev-admin-token', log = 
     if (run.expect.nothingAfterRevoke) {
       const after = events.filter((e) => e.ts > cutoff + CLOCK_SLACK_MS);
       check(checks, 'revoked → nothing recorded afterwards', after.length === 0, after.map((e) => e.type).join(', '));
+    }
+    if (run.reopened_at) {
+      const early = recs.filter((r) => r.text && r.status === 202 && r.at < run.reopened_at).length;
+      check(checks, 'delivered as soon as the network was back (before the app was reopened)', early > 0,
+        early ? `${early} batches before reopening` : 'nothing sent until the next app launch: queued events wait out the retry backoff even after backgrounding',
+        'warn');
     }
     if (run.expect.lossless) {
       check(checks, 'network trouble → everything still delivered', gaps.length === 0 && eq(got, want), 'see seq/journey checks');

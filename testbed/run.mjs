@@ -218,6 +218,16 @@ async function runPersona(id, persona) {
   await sleep(net.failRate ? 3000 : 0);
   tap.state.failRate = 0; // let retries through so delivery can be checked
   await sleep(flushWaitMs + (net.failRate || net.offlineFromStep !== undefined ? 8000 : 0));
+  if (persona.reopenLater) {
+    // "Later that day": open the app again (no force-stop: the process may still be cached).
+    run.reopened_at = Date.now();
+    await device.launch(pkg);
+    await sleep(4000);
+    const s = detectScreen(await device.nodes());
+    if (s) observe(run, s);
+    await device.home();
+    await sleep(flushWaitMs);
+  }
   await device.forceStop(pkg);
   run.ended_at = Date.now();
   log(`  consent=${run.consent_choice ?? 'never answered'} · ${run.steps.length} actions · ${collapseScreens(run)}`);

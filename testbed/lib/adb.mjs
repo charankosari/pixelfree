@@ -72,10 +72,10 @@ export class Device {
     return this.sh('input', 'tap', String(x), String(y));
   }
 
-  /** Several taps as fast as the shell allows (rage taps). */
+  /** Several taps back to back, as fast as `input` allows (~150-300 ms apart: a rage tap).
+   *  Sequential on purpose: parallel injections overlap and read as a multi-finger gesture. */
   rapidTaps(x, y, n) {
-    const cmd = Array.from({ length: n }, () => `input tap ${x} ${y}`).join(' & ');
-    return this.sh(`${cmd}; wait`);
+    return this.sh(Array.from({ length: n }, () => `input tap ${x} ${y}`).join('; '));
   }
 
   swipe(x1, y1, x2, y2, ms = 300) {
