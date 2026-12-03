@@ -17,6 +17,7 @@ collected.
 | Infra (ClickHouse, Postgres, Docker Compose) | [`infra/`](infra/) | ✅ `docker compose -f infra/docker-compose.yml up -d --build`; migrations in `infra/*/migrations` |
 | Dashboard (React) | [`dashboard/`](dashboard/) | ✅ overview, sessions + **wireframe replay**, screens, **heatmaps**, **issues**, **performance**, funnels, team & privacy |
 | Expo example shop app | [`examples/expo-shop`](examples/expo-shop) | ✅ consent banner, replay indicator, sensitive screen, layout scopes, dead-tap demo |
+| Android example shop app (Kotlin) | [`examples/android-shop`](examples/android-shop) | ✅ same flows as expo-shop on `pixelfree-android`; verified on Android 15 emulator |
 | Traffic simulator | [`examples/simulator`](examples/simulator) | ✅ realistic sessions incl. layouts, rage/dead taps, network, frames |
 | iOS (Swift), web | — | ⏳ next — each must pass `protocol/fixtures/conformance` |
 

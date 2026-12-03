@@ -214,7 +214,7 @@ reset and after each acknowledged batch; debounced ≤ 1 s otherwise).
 
 ```sh
 ./gradlew :core:test                        # unit tests + 31 protocol conformance scenarios
-./gradlew :pixelfree-android:testReleaseUnitTest
+./gradlew :pixelfree-android:testDebugUnitTest
 ./gradlew :pixelfree-android:assembleRelease
 ```
 

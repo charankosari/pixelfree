@@ -1,0 +1,15 @@
+{
+  "name": "@pixelfree/testbed",
+  "private": true,
+  "type": "module",
+  "description": "Drives the example apps on a real device like real users (scripted + AI personas), captures what the SDK sends, and verifies it against what really happened.",
+  "scripts": {
+    "run": "node run.mjs",
+    "verify": "node verify.mjs",
+    "wiretap": "node wiretap.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "ajv": "8.17.1"
+  }
+}

@@ -31,16 +31,28 @@ internal class ViewRegistry {
         entries.removeAll { it.ref.get().let { v -> v == null || v === view } }
     }
 
-    /** Boxes (px, window coordinates) of registered views shown in [root]'s window. */
-    fun boxes(root: View): List<Pair<AutoTapRules.Box, String>> {
+    /**
+     * Boxes (px, window coordinates) of registered views shown in [root]'s window. With
+     * [visibleOnly] each box is clipped to the part actually on screen (scroll containers,
+     * overlapping siblings' parents), and fully clipped views are skipped — used for tap hit
+     * testing, so a view scrolled under a footer can't win a tap on that footer.
+     */
+    fun boxes(root: View, visibleOnly: Boolean = false): List<Pair<AutoTapRules.Box, String>> {
         entries.removeAll { it.ref.get() == null }
         val out = ArrayList<Pair<AutoTapRules.Box, String>>()
         val loc = IntArray(2)
+        val rect = android.graphics.Rect()
         for (e in entries) {
             val v = e.ref.get() ?: continue
             if (!v.isAttachedToWindow || v.rootView !== root || !v.isShown) continue
-            v.getLocationInWindow(loc)
-            out.add(AutoTapRules.Box(e.id, loc[0].toDouble(), loc[1].toDouble(), v.width.toDouble(), v.height.toDouble()) to e.kind)
+            if (visibleOnly) {
+                // Relative to the root view, i.e. window coordinates for an Activity window.
+                if (!v.getGlobalVisibleRect(rect)) continue
+                out.add(AutoTapRules.Box(e.id, rect.left.toDouble(), rect.top.toDouble(), rect.width().toDouble(), rect.height().toDouble()) to e.kind)
+            } else {
+                v.getLocationInWindow(loc)
+                out.add(AutoTapRules.Box(e.id, loc[0].toDouble(), loc[1].toDouble(), v.width.toDouble(), v.height.toDouble()) to e.kind)
+            }
             if (out.size >= MAX_NODES) break
         }
         return out
@@ -135,7 +147,7 @@ internal class AutoTapObserver(
     private val tracker = TapTracker(AutoTapRules.MAX_MOVE_DP * density)
     private val handler = Handler(Looper.getMainLooper())
 
-    private class PendingTap(val x: Float, val y: Float, val time: Long)
+    private class PendingTap(val id: String, val nx: Double, val ny: Double, val time: Long)
 
     override fun beforeDispatch(event: MotionEvent): Any? {
         when (event.actionMasked) {
@@ -143,23 +155,32 @@ internal class AutoTapObserver(
             MotionEvent.ACTION_POINTER_DOWN -> tracker.onPointerDown()
             MotionEvent.ACTION_MOVE -> tracker.onMove(event.x, event.y)
             MotionEvent.ACTION_CANCEL -> tracker.onCancel()
-            MotionEvent.ACTION_UP -> if (tracker.onUp(event.x, event.y, event.eventTime)) return PendingTap(event.x, event.y, event.eventTime)
+            MotionEvent.ACTION_UP -> if (tracker.onUp(event.x, event.y, event.eventTime)) return resolve(event)
         }
         return null
     }
 
+    /**
+     * Resolves the target *before* the UP is dispatched: the click handler may remove or replace
+     * the tapped view (dismissing a banner, swapping content), and the tap belongs to what the
+     * user actually saw under their finger.
+     */
+    private fun resolve(event: MotionEvent): PendingTap? {
+        val decor = window.peekDecorView() ?: return null
+        val w = decor.width.toDouble()
+        val h = decor.height.toDouble()
+        if (w <= 0 || h <= 0) return null
+        val boxes = registry.boxes(decor, visibleOnly = true).map { it.first }
+        val id = AutoTapRules.resolveTarget(boxes, event.x.toDouble(), event.y.toDouble(), w, h)
+        return PendingTap(id, AutoTapRules.clampUnit(event.x / w), AutoTapRules.clampUnit(event.y / h), event.eventTime)
+    }
+
     override fun afterDispatch(token: Any) {
         val t = token as PendingTap
-        // Posted after dispatch so an explicit Pixelfree.tap() from a click listener runs first.
+        // Emitted after dispatch so an explicit Pixelfree.tap() from a click listener runs first.
         handler.post {
             try {
-                val decor = window.peekDecorView() ?: return@post
-                val w = decor.width.toDouble()
-                val h = decor.height.toDouble()
-                if (w <= 0 || h <= 0) return@post
-                val boxes = registry.boxes(decor).map { it.first }
-                val id = AutoTapRules.resolveTarget(boxes, t.x.toDouble(), t.y.toDouble(), w, h)
-                sink(id, AutoTapRules.clampUnit(t.x / w), AutoTapRules.clampUnit(t.y / h), t.time)
+                sink(t.id, t.nx, t.ny, t.time)
             } catch (_: Exception) {
             }
         }

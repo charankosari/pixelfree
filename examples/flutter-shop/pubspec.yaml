@@ -1,0 +1,22 @@
+name: flutter_shop
+description: Flutter twin of examples/expo-shop, used by the pixelfree testbed.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.6.0
+  flutter: ">=3.27.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  permission_handler: ^12.0.0
+  pixelfree:
+    path: ../../packages/flutter
+  shared_preferences: ^2.3.3
+
+dev_dependencies:
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true

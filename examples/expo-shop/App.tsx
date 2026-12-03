@@ -11,8 +11,10 @@ import {
   useNavigationTracking,
   useScrollTracking,
 } from '@pixelfree/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { PermissionsAndroid, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 // Android emulator reaches the host machine via 10.0.2.2. Override with EXPO_PUBLIC_PIXELFREE_ENDPOINT.
@@ -20,6 +22,10 @@ const ENDPOINT =
   process.env.EXPO_PUBLIC_PIXELFREE_ENDPOINT ?? (Platform.OS === 'android' ? 'http://10.0.2.2:8090' : 'http://localhost:8090');
 
 type Routes = {
+  welcome: undefined;
+  privacy: undefined;
+  notifications: undefined;
+  sign_up: undefined;
   home: undefined;
   product: undefined;
   cart: undefined;
@@ -51,13 +57,29 @@ export default function App() {
   );
 }
 
+const ONBOARDED_KEY = 'shop.onboarded';
+
+/**
+ * First run (like a regular app after install):
+ *   welcome → privacy (pixelfree consent) → notifications (system permission dialog) → sign_up → home
+ * Later launches open the shop directly.
+ */
 function Root() {
   const navigationRef = useNavigationContainerRef<Routes>();
   const tracking = useNavigationTracking(navigationRef);
+  const [onboarded, setOnboarded] = useState<boolean | null>(null);
+  useEffect(() => {
+    AsyncStorage.getItem(ONBOARDED_KEY).then((v) => setOnboarded(v === '1'));
+  }, []);
+  if (onboarded === null) return null; // reading local storage: a few ms
   return (
     <NavigationContainer ref={navigationRef} {...tracking}>
       <StatusBar style="auto" />
-      <Stack.Navigator>
+      <Stack.Navigator initialRouteName={onboarded ? 'home' : 'welcome'}>
+        <Stack.Screen name="welcome" component={Welcome} options={{ title: 'Pixelfree Shop' }} />
+        <Stack.Screen name="privacy" component={Privacy} options={{ title: 'Privacy' }} />
+        <Stack.Screen name="notifications" component={Notifications} options={{ title: 'Notifications' }} />
+        <Stack.Screen name="sign_up" component={SignUp} options={{ title: 'Account' }} />
         <Stack.Screen name="home" component={Home} options={{ title: 'Pixelfree Shop' }} />
         <Stack.Screen name="product" component={Product} options={{ title: 'Product' }} />
         <Stack.Screen name="cart" component={Cart} options={{ title: 'Cart' }} />
@@ -72,34 +94,18 @@ function Root() {
   );
 }
 
-/** Consent UI: nothing is collected until the user chooses. */
+/** Footer once the user opted in (the choice itself is made during onboarding). */
 function ConsentBanner() {
   const [consent, setConsent] = useConsent();
-  const decided = consent.analytics || consent.diagnostics;
-  if (decided) {
-    return (
-      <SafeAreaView edges={['bottom']} style={styles.footer}>
-        <Text style={styles.footerText}>
-          analytics {on(consent.analytics)} · diagnostics {on(consent.diagnostics)} · replay {on(consent.replay)}
-        </Text>
-        <TrackedPressable analyticsId="consent_revoke" style={styles.link} onPress={() => setConsent({ analytics: false, diagnostics: false, replay: false })}>
-          <Text style={styles.linkText}>Turn off</Text>
-        </TrackedPressable>
-      </SafeAreaView>
-    );
-  }
+  if (!(consent.analytics || consent.diagnostics)) return null;
   return (
-    <SafeAreaView edges={['bottom']} style={styles.banner}>
-      <Text style={styles.bannerTitle}>Help us improve the app?</Text>
-      <Text style={styles.bannerBody}>
-        We record which screens you visit and what you tap — never your screen, audio or what you type.
-        Replay additionally records where you tap, to draw a wireframe of your visit.
+    <SafeAreaView edges={['bottom']} style={styles.footer}>
+      <Text style={styles.footerText}>
+        analytics {on(consent.analytics)} · diagnostics {on(consent.diagnostics)} · replay {on(consent.replay)}
       </Text>
-      <View style={styles.row}>
-        <Button id="consent_decline" label="No thanks" onPress={() => setConsent({ analytics: false, diagnostics: false, replay: false })} subtle />
-        <Button id="consent_analytics" label="Analytics only" onPress={() => setConsent({ analytics: true, diagnostics: true, replay: false })} subtle />
-        <Button id="consent_all" label="Allow replay" onPress={() => setConsent({ analytics: true, diagnostics: true, replay: true })} />
-      </View>
+      <TrackedPressable analyticsId="consent_revoke" style={styles.link} onPress={() => setConsent({ analytics: false, diagnostics: false, replay: false })}>
+        <Text style={styles.linkText}>Turn off</Text>
+      </TrackedPressable>
     </SafeAreaView>
   );
 }
@@ -137,6 +143,100 @@ function Title({ id, children }: { id: string; children: string }) {
     </TrackedView>
   );
 }
+
+// ---- onboarding (first run) ----------------------------------------------------------------
+
+function Welcome({ navigation }: Props<'welcome'>) {
+  return (
+    <LayoutScope screenId="welcome">
+      <ScrollView contentContainerStyle={styles.page}>
+        <Title id="welcome_title">Welcome to Pixelfree Shop</Title>
+        <Text style={styles.muted}>Everyday products, delivered fast. Let's get you set up — it takes 30 seconds.</Text>
+        <Block id="welcome_art" kind="image" h={220} />
+        <Button id="get_started" label="Get started" onPress={() => navigation.navigate('privacy')} />
+      </ScrollView>
+    </LayoutScope>
+  );
+}
+
+/** The pixelfree consent choice, as an onboarding step. */
+function Privacy({ navigation }: Props<'privacy'>) {
+  const [, setConsent] = useConsent();
+  const next = (c: { analytics: boolean; diagnostics: boolean; replay: boolean }) => {
+    setConsent(c);
+    navigation.navigate('notifications');
+  };
+  return (
+    <LayoutScope screenId="privacy">
+      <ScrollView contentContainerStyle={styles.page}>
+        <Title id="privacy_title">Your privacy</Title>
+        <Text style={styles.muted}>
+          Help us improve the app? We record which screens you visit and what you tap — never your screen, audio or
+          what you type. Replay additionally records where you tap, to draw a wireframe of your visit.
+        </Text>
+        <Button id="consent_all" label="Allow replay" onPress={() => next({ analytics: true, diagnostics: true, replay: true })} />
+        <Button id="consent_analytics" label="Analytics only" subtle onPress={() => next({ analytics: true, diagnostics: true, replay: false })} />
+        <Button id="consent_decline" label="No thanks" subtle onPress={() => next({ analytics: false, diagnostics: false, replay: false })} />
+      </ScrollView>
+    </LayoutScope>
+  );
+}
+
+/** Asks for the Android 13+ runtime notification permission (system dialog). */
+function Notifications({ navigation }: Props<'notifications'>) {
+  const analytics = useAnalytics();
+  const next = (granted: boolean) => {
+    analytics.track('notifications_permission', { granted });
+    navigation.navigate('sign_up');
+  };
+  const ask = async () => {
+    if (Platform.OS === 'android' && Number(Platform.Version) >= 33) {
+      const r = await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS' as never);
+      next(r === PermissionsAndroid.RESULTS.GRANTED);
+    } else {
+      next(true);
+    }
+  };
+  return (
+    <LayoutScope screenId="notifications">
+      <ScrollView contentContainerStyle={styles.page}>
+        <Title id="notifications_title">Get order updates</Title>
+        <Text style={styles.muted}>We'll let you know when your order ships and arrives. No marketing spam.</Text>
+        <Button id="allow_notifications" label="Allow notifications" onPress={ask} />
+        <Button id="notifications_later" label="Not now" subtle onPress={() => next(false)} />
+      </ScrollView>
+    </LayoutScope>
+  );
+}
+
+function SignUp({ navigation }: Props<'sign_up'>) {
+  const analytics = useAnalytics();
+  const finish = async () => {
+    await AsyncStorage.setItem(ONBOARDED_KEY, '1');
+    navigation.reset({ index: 0, routes: [{ name: 'home' }] });
+  };
+  return (
+    <LayoutScope screenId="sign_up">
+      <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+        <Title id="sign_up_title">Create your account</Title>
+        {/* Real inputs: the testbed types canary values here and checks they never leave the device. */}
+        <TextInput style={styles.input} placeholder="Full name" autoComplete="off" />
+        <TextInput style={styles.input} placeholder="Email" keyboardType="email-address" autoCapitalize="none" autoComplete="off" />
+        <Button
+          id="create_account"
+          label="Create account"
+          onPress={() => {
+            analytics.track('sign_up_completed', { method: 'email' });
+            finish();
+          }}
+        />
+        <Button id="skip_sign_up" label="Skip for now" subtle onPress={finish} />
+      </ScrollView>
+    </LayoutScope>
+  );
+}
+
+// ---- shop ------------------------------------------------------------------------------------
 
 function Home({ navigation }: Props<'home'>) {
   const scroll = useScrollTracking('home_feed');
@@ -224,7 +324,12 @@ function Payment({ navigation }: Props<'payment'>) {
       <View style={styles.page}>
         <Text style={styles.h1}>Payment</Text>
         <Text style={styles.muted}>Sensitive screen: taps and layout here are never recorded.</Text>
-        <Block id="card_form" kind="input" />
+        {/* Real inputs: the testbed types canary values here and checks they never leave the device. */}
+        <TrackedView analyticsId="card_form" kind="input" style={{ gap: 8 }}>
+          <TextInput style={styles.input} placeholder="Card number" keyboardType="number-pad" autoComplete="off" />
+          <TextInput style={styles.input} placeholder="Email" keyboardType="email-address" autoCapitalize="none" autoComplete="off" />
+          <TextInput style={styles.input} placeholder="Name on card" autoComplete="off" />
+        </TrackedView>
         <Button
           id="pay_now"
           label="Pay now"
@@ -254,6 +359,7 @@ const styles = StyleSheet.create({
   h1: { fontSize: 22, fontWeight: '700' },
   muted: { color: '#6b7280' },
   placeholder: { backgroundColor: '#e5e7eb', borderRadius: 8 },
+  input: { borderWidth: 1, borderColor: '#d1d5db', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: '#fff' },
   card: { backgroundColor: '#fff', borderRadius: 12, padding: 12, gap: 8, borderWidth: 1, borderColor: '#e5e7eb' },
   cardText: { fontWeight: '600' },
   row: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },

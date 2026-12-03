@@ -10,6 +10,8 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "dev.pixelfree.example.exposhop",
+      "permissions": ["android.permission.POST_NOTIFICATIONS"],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
