@@ -16,9 +16,11 @@ collected.
 | Accounts, roles, deletion, retention | [`services/ingestion`](services/ingestion) | ✅ email/password logins (argon2id), owner/viewer roles, members, "delete my data", hourly retention, audit log |
 | Infra (ClickHouse, Postgres, Docker Compose) | [`infra/`](infra/) | ✅ `docker compose -f infra/docker-compose.yml up -d --build`; migrations in `infra/*/migrations` |
 | Dashboard (React) | [`dashboard/`](dashboard/) | ✅ overview, sessions + **wireframe replay**, screens, **heatmaps**, **issues**, **performance**, funnels, team & privacy |
-| Expo example shop app | [`examples/expo-shop`](examples/expo-shop) | ✅ consent banner, replay indicator, sensitive screen, layout scopes, dead-tap demo |
-| Android example shop app (Kotlin) | [`examples/android-shop`](examples/android-shop) | ✅ same flows as expo-shop on `pixelfree-android`; verified on Android 15 emulator |
-| Traffic simulator | [`examples/simulator`](examples/simulator) | ✅ realistic sessions incl. layouts, rage/dead taps, network, frames |
+| Expo example shop app | [`examples/expo-shop`](examples/expo-shop) | ✅ first-run onboarding (privacy choice, notification permission, sign-up), replay indicator, sensitive screen, layout scopes, dead-tap demo |
+| Android example shop app (Kotlin) | [`examples/android-shop`](examples/android-shop) | ✅ same flows as expo-shop (incl. onboarding) on `pixelfree-android`; driven by the testbed on an Android 15 emulator |
+| Flutter example shop app | [`examples/flutter-shop`](examples/flutter-shop) | 🧪 same flows/labels as expo-shop; not yet built on this machine (needs Flutter SDK) |
+| Real-device testbed | [`testbed/`](testbed) | ✅ bots install the apps fresh and use them like new users (onboarding, privacy choice, Android permission dialog, sign-up, shopping); scripted + Claude-driven personas; wiretap proxy with fault injection; verifies journeys, taps, consent, typed-text privacy, zero loss |
+| Traffic simulator | [`examples/simulator`](examples/simulator) | ✅ realistic sessions incl. layouts, rage/dead taps, network, frames (volume/load) |
 | iOS (Swift), web | — | ⏳ next — each must pass `protocol/fixtures/conformance` |
 
 ## How the pieces fit
