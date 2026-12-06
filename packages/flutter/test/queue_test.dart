@@ -108,7 +108,7 @@ void main() {
       expect(h.core.queueLength, 0);
     });
 
-    test('automatic triggers honour backoff; explicit flush does not',
+    test('automatic triggers honour backoff; flush and lifecycle do not',
         () async {
       final h = Harness();
       await h.start(consent: kAnalyticsOnly);
@@ -116,21 +116,34 @@ void main() {
       await h.core.flush(); // failure #1 → backoff 500..1000 ms
       expect(h.transport.attempts.length, 1);
 
-      h.core.onBackground(); // automatic trigger inside backoff window
+      h.core.track('inside_backoff'); // automatic trigger inside backoff window
       await h.core.idle();
       expect(h.transport.attempts.length, 1);
 
-      h.core.onForeground();
-      h.clock.advance(1001);
+      // Network is back. Backgrounding sends now, without waiting out backoff.
       h.transport.status = 202;
-      h.core.onBackground(); // backoff elapsed
+      h.core.onBackground();
       await h.core.idle();
-      // Retry of the original batch, then one new batch with
-      // app_background, app_foreground, app_background.
+      // Retry of the failed batch, then a new one (inside_backoff, app_background).
       expect(h.transport.attempts.length, 3);
       expect(h.transport.attempts[1]['batch_id'],
-          h.transport.attempts[0]['batch_id']);
+          h.transport.attempts[0]['batch_id']); // retry of the same batch
       expect(h.core.queueLength, 0);
+    });
+
+    test('opening the app after a failed upload retries immediately', () async {
+      final h = Harness();
+      await h.start(consent: kAnalyticsOnly);
+      h.transport.status = 503;
+      h.core.onBackground(); // offline: fails, backoff starts
+      await h.core.idle();
+      expect(h.transport.attempts.length, 1);
+      h.transport.status = 202;
+      h.core.onForeground(); // still inside backoff, but reopening retries
+      await h.core.idle();
+      expect(h.transport.attempts.length, greaterThanOrEqualTo(2));
+      expect(h.transport.attempts[1]['batch_id'],
+          h.transport.attempts[0]['batch_id']);
     });
 
     test('backoff grows exponentially with jitter and caps at 5 min', () {

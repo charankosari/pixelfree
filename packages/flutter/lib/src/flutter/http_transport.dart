@@ -30,6 +30,9 @@ class HttpTransport implements Transport {
     try {
       final raw = utf8.encode(jsonEncode(batch));
       final headers = <String, String>{
+        // No connection reuse: a pooled socket can die silently on a network
+        // change and a POST on it would hang until the timeout.
+        'Connection': 'close',
         'Content-Type': 'application/json',
         'X-Project-Key': projectKey,
       };

@@ -107,6 +107,7 @@ export class AnalyticsCore {
   private disposed = false;
   private batchLimit: number;
   private backoffAttempt = 0;
+  private rerunLifecycle = false;
   private backoffUntil = 0;
   private notBefore = 0;
   private retryTimer: unknown = null;
@@ -403,6 +404,8 @@ export class AnalyticsCore {
       } else if (expired) {
         this.session = null;
       }
+      // Back from a failed upload (e.g. offline spell): retry now instead of waiting out backoff.
+      if (this.backoffAttempt > 0) this.kick(true);
     });
   }
 
@@ -576,10 +579,24 @@ export class AnalyticsCore {
   // ───────────────────────── delivery ─────────────────────────
 
   /** Starts a background drain if none is running. */
-  private kick(_urgent: boolean): void {
-    if (this.inflight || this.disposed || this.queue.length === 0) return;
-    this.inflight = this.drain(false).finally(() => {
+  /**
+   * `lifecycle` = app opened or sent to background: send now, skipping retry backoff (a 429
+   * Retry-After is still honoured). Otherwise events queued after an offline spell would wait
+   * out the backoff — minutes — and could be lost if the app is then uninstalled.
+   */
+  private kick(lifecycle: boolean): void {
+    if (this.disposed || this.queue.length === 0) return;
+    if (this.inflight) {
+      // Don't swallow a lifecycle send behind a drain that may stop for backoff: re-run after it.
+      if (lifecycle) this.rerunLifecycle = true;
+      return;
+    }
+    this.inflight = this.drain(lifecycle).finally(() => {
       this.inflight = null;
+      if (this.rerunLifecycle) {
+        this.rerunLifecycle = false;
+        this.kick(true);
+      }
     });
   }
 

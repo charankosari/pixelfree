@@ -396,7 +396,9 @@ class AnalyticsCore {
             'foreground_ms': max(0, now - _foregroundSince),
           });
         }
-        _scheduleDrain(explicit: false);
+        // App opened/backgrounded: send now, skipping retry backoff (429 still honoured),
+        // so events queued while offline don't wait minutes once the network is back.
+        if (!_queue.isEmpty) _scheduleDrain(explicit: true);
         _persistQueue(immediate: true);
       });
 
@@ -419,6 +421,8 @@ class AnalyticsCore {
           }
         }
         _foregroundSince = now;
+        // Back from a failed upload (e.g. offline spell): retry now instead of waiting out backoff.
+        if (_nextRetryAtMs > 0 && !_queue.isEmpty) _scheduleDrain(explicit: true);
       });
 
   /// Sends everything queued now. Retries a failed batch immediately

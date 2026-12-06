@@ -70,6 +70,9 @@ public class HttpTransport @JvmOverloads constructor(
                 useCaches = false
                 instanceFollowRedirects = false
                 setRequestProperty("Content-Type", "application/json")
+                // No connection reuse: a pooled socket can die silently on a network change
+                // (Wi-Fi ↔ mobile, offline spell) and a POST on it hangs until the read timeout.
+                setRequestProperty("Connection", "close")
                 setRequestProperty("X-Project-Key", projectKey)
                 if (gzip) setRequestProperty("Content-Encoding", "gzip")
                 setFixedLengthStreamingMode(body.size)

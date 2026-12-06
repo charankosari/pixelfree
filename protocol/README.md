@@ -1,4 +1,4 @@
-# pixelfree protocol — v1
+# pixelfree protocol — v1 (+ v1.1 additions, §4e)
 
 This document is the **contract** between every client SDK (React Native, Flutter,
 Android Kotlin/Java, and future iOS/web SDKs) and the ingestion service.
@@ -29,6 +29,12 @@ deduplicates on event `id`. A batch that shrank while waiting (purge, overflow,
 stripped coordinates) keeps its `batch_id`. An explicit `flush()` ignores backoff
 but still honours a 429 `Retry-After` window. `Retry-After` may be seconds or an
 HTTP date. The client does not pre-check the 1 MiB limit; it relies on 413 + split.
+**Lifecycle sends also ignore backoff** (but honour `Retry-After`): going to the background
+always sends now, and coming to the foreground sends now if a previous upload failed. A
+lifecycle send that arrives while a send is in progress is queued behind it, never dropped.
+Otherwise events queued during an offline spell would wait out the backoff (up to 5 min) after
+the network returns. Uploads should not reuse pooled connections: a socket can die silently
+on a network change.
 
 `error_summary.screen_id` is only attached when `analytics` consent is also granted.
 A `screen_view` re-emitted at session start never carries `prev_screen_id`.
@@ -85,11 +91,13 @@ Custom event names: `^[a-z][a-z0-9_]{0,63}$`.
 | `app_foreground` | analytics | — |
 | `app_background` | analytics | `foreground_ms` (time since last foreground) |
 | `screen_view` | analytics | `screen_id` (required), `prev_screen_id?`, `layout_id?`, `sensitive?` (true when the screen is on the sensitive list) |
-| `tap` | analytics | `target_id` (required), `x?`, `y?` — normalized 0..1 viewport coords, **only present when replay consent is granted** |
+| `tap` | analytics | `target_id` (required), `x?`, `y?` — normalized 0..1 viewport coords; v1.1: `node?`, `nx?`, `ny?`, `tree_hash?` (§4e). Coordinates and node fields **only present when replay consent is granted** |
 | `scroll_summary` | analytics | `target_id`, `max_offset_y` (logical px), `duration_ms` |
 | `custom` | analytics | `name` (required), `props?` |
 | `error_summary` | diagnostics | `error_type` (class/kind name, ≤128 chars), `handled` (bool). **No messages or stack traces in v1.** |
 | `layout_keyframe` | **replay** | `screen_id` (required), `viewport` `{w, h}` (logical px, required), `nodes` (required, 1–200) — see §4b |
+| `screen_tree` | **replay** | v1.1 — `screen_id`, `tree_hash`, `viewport`, `nodes` (1–3000): the whole screen, styled, full scroll length — see §4e |
+| `scroll_sample` | **replay** | v1.1 — `screen_id`, `node`, `samples` `[[dt_ms, y, x], …]` (1–50) — see §4e |
 | `request_summary` | diagnostics | `method`, `host`, `route`, `status_class`, `duration_ms` — see §4d |
 | `startup_summary` | diagnostics | `duration_ms`, `start_kind` (`cold` \| `warm`) — see §4d |
 | `frame_summary` | diagnostics | `screen_id`, `frames`, `slow_frames`, `frozen_frames`, `duration_ms` — see §4d |
@@ -131,6 +139,66 @@ the core only enforces the rules above.
 
 Unknown `type` values MUST be rejected per event by the server (other events
 in the batch are still accepted), so new event types require a protocol minor bump.
+
+### 4e. Screen trees (v1.1) — zero-config, styled, full-length screens
+
+v1.1 SDKs capture the **whole** screen automatically from the UI toolkit's own tree (Android
+views / Compose semantics, Flutter render objects, React Native host components) — no
+wrapping, no registration. The dashboard redraws it as a styled replica: real positions,
+colours, corner radii, borders, font sizes, and the **full scroll length** of every scroll
+container. It never contains characters, image pixels, accessibility labels or class names.
+
+```json
+{ "type": "screen_tree", "purpose": "replay", "screen_id": "product/:id",
+  "tree_hash": "9f3a0c1d77e2b410", "viewport": { "w": 411.4, "h": 914.3 },
+  "nodes": [
+    { "id": "a:5c1e09aa", "p": -1, "k": "view",   "x": 0, "y": 0, "w": 411.4, "h": 914.3, "bg": "#ffffffff" },
+    { "id": "a:0b7d2f10", "p": 0,  "k": "scroll", "x": 0, "y": 56, "w": 411.4, "h": 858.3, "cw": 411.4, "ch": 2140, "sy": 0 },
+    { "id": "a:77aa0c01", "p": 1,  "k": "image",  "x": 16, "y": 16, "w": 379.4, "h": 240, "r": 12 },
+    { "id": "a:1f2e3d4c", "p": 1,  "k": "text",   "x": 16, "y": 272, "w": 379.4, "h": 58, "fg": "#111111ff", "fs": 22, "fw": 700, "ln": 2, "lw": 0.46 },
+    { "id": "add_to_cart", "p": 1, "k": "button", "x": 16, "y": 2060, "w": 379.4, "h": 48, "bg": "#ffc700ff", "r": 24 }
+  ] }
+```
+
+**Nodes** form a flat list in pre-order (a parent always precedes its children):
+
+| Field | Rule |
+|---|---|
+| `id` | the developer id if the node is registered (§4b / `TrackedPressable` …), else `a:` + 8 hex — FNV-1a 32 of the node's **structural path** `kind#n/kind#n/…` from the root, where `n` is its index among same-kind siblings. Stable for the same layout, so taps from many users aggregate on the same node. Never derived from text or labels. |
+| `p` | index of the parent node, `-1` for the root (exactly one root, index 0) |
+| `k` | `view` \| `text` \| `image` \| `icon` \| `input` \| `button` \| `switch` \| `scroll` \| `list` \| `other` |
+| `x`, `y`, `w`, `h` | logical px, **relative to the parent's content origin** (children of a scroll container are in its *content* space, so the full page is reconstructable). Rounded to 0.1. |
+| `bg`, `fg`, `bc` | `#rrggbbaa` background, text colour, border colour (optional) |
+| `r`, `bw` | corner radius, border width, px (optional) |
+| `fs`, `fw`, `ta` | font size px, weight 100–900, align `l`\|`c`\|`r` (text only) |
+| `ln`, `lw` | number of rendered lines, width of the last line as a fraction of `w` (text only — lets the dashboard draw text-shaped bars) |
+| `o` | opacity if < 1 |
+| `cw`, `ch`, `sx`, `sy` | scroll/list only: full content size and the scroll offset at capture |
+| `m` | `true` = masked (developer-marked private view, or any `input`): drawn as a hatched block; no children, no `fg`/`ln`/`lw` |
+
+Client rules (all SDKs, verified by conformance):
+1. Only with `analytics` **and** `replay` consent; never on sensitive screens (§6).
+2. Captured after the screen settles (≥ 300 ms without layout change), after a scroll ends
+   if new content was laid out, and at most once per second per screen.
+3. `tree_hash` = FNV-1a 64 (16 hex) of the canonical JSON of `viewport` + `nodes` **with
+   `sx`/`sy` removed**. A tree whose hash equals the last one sent for the same screen in the
+   same session is skipped.
+4. Invisible nodes (alpha 0, zero size, fully clipped, `GONE`/`Offstage`) are skipped; nodes
+   that add nothing visual (no style, one child, same frame) may be collapsed into their child.
+5. Over 3000 nodes: keep pre-order up to 3000, then drop the deepest leaves first.
+6. Inputs are always `m: true`. Text metrics come from layout (line count / last line width),
+   never from the string.
+
+**Taps on trees.** With replay consent, a v1.1 tap also carries `node` (id of the deepest
+node in the current tree containing the point), `nx`/`ny` (position inside that node, 0..1)
+and `tree_hash`. The dashboard places every tap exactly on its node in the full-length
+screen, whatever the scroll position or device size.
+
+**`scroll_sample`** records the offset of one scroll container (`node`) for replay:
+`samples` = `[dt_ms_since_event_ts, y, x]` triples, at most 10 per second while scrolling,
+flushed when scrolling stops or 50 samples accumulate.
+
+The server stores each distinct `(screen_id, tree_hash)` once; events refer to it by hash.
 
 ### 4c. Auto-captured taps
 

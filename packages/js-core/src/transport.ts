@@ -33,7 +33,13 @@ export function createFetchTransport(opts: FetchTransportOptions): Transport {
     const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : undefined;
     try {
       const json = JSON.stringify(batch);
-      const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-Project-Key': opts.projectKey };
+      // `Connection: close`: no pooled-socket reuse, which can hang after a network change
+      // (React Native's fetch is OkHttp/NSURLSession). Browsers ignore this header.
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Project-Key': opts.projectKey,
+        Connection: 'close',
+      };
       let body: string | Uint8Array = json;
       if (opts.compress && json.length >= (opts.compressMinBytes ?? 1024)) {
         try {

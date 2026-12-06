@@ -91,6 +91,35 @@ describe('delivery', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('backgrounding sends now even inside backoff (back online after an offline spell)', async () => {
+    const { core, sent } = setup({ responses: [{ status: 503 }, { status: 202 }, { status: 202 }], flushAt: 1 });
+    await core.init();
+    core.setConsent(grant);
+    await core.idle();
+    expect(sent).toHaveLength(1); // failed → backoff
+    core.track('x');
+    await core.idle();
+    expect(sent).toHaveLength(1); // automatic trigger waits
+    core.onBackground();
+    await core.idle();
+    expect(sent.length).toBeGreaterThanOrEqual(2);
+    expect(sent[1]!.batch_id).toBe(sent[0]!.batch_id); // same batch retried
+    expect(core.queueSize()).toBe(0);
+  });
+
+  it('reopening the app after a failed upload retries immediately', async () => {
+    const { core, sent } = setup({ responses: [{ status: 503 }, { status: 202 }, { status: 202 }] });
+    await core.init();
+    core.setConsent(grant);
+    core.onBackground(); // offline: fails
+    await core.idle();
+    expect(sent).toHaveLength(1);
+    core.onForeground();
+    await core.idle();
+    expect(sent.length).toBeGreaterThanOrEqual(2);
+    expect(sent[1]!.batch_id).toBe(sent[0]!.batch_id);
+  });
+
   it('persists consent and anon id across restarts', async () => {
     const a = setup();
     await a.core.init();

@@ -421,7 +421,9 @@ public class PixelfreeCore @JvmOverloads constructor(
                 if (consent.analytics) {
                     emit(fields("type" to "app_background", "foreground_ms" to maxOf(0L, t - fgAnchor)), PURPOSE_ANALYTICS)
                 }
-                kick()
+                // App opened/backgrounded: send now, skipping retry backoff (429 still honoured),
+                // so events queued while offline don't wait minutes once the network is back.
+                kick(lifecycle = true)
                 persistQueue(true)
             }
         }
@@ -440,6 +442,8 @@ public class PixelfreeCore @JvmOverloads constructor(
                 } else if (expired) {
                     session = null
                 }
+                // Back from a failed upload (e.g. offline spell): retry now instead of waiting out backoff.
+                if (backoffAttempt > 0) kick(lifecycle = true)
             }
         }
     }
@@ -625,10 +629,14 @@ public class PixelfreeCore @JvmOverloads constructor(
     // ───────────────────────── delivery ─────────────────────────
 
     /** Starts a background drain if none is queued or running (lock held). */
-    private fun kick() {
-        if (drainsPending > 0 || disposed || queue.isEmpty()) return
+    private fun kick(lifecycle: Boolean = false) {
+        if (disposed || queue.isEmpty()) return
+        // A lifecycle send must not be swallowed by a drain that is already running (it may be
+        // stuck on a slow request or about to stop for backoff): queue an explicit drain behind
+        // it, like flush(). The single net thread keeps them in order.
+        if (drainsPending > 0 && !lifecycle) return
         drainsPending++
-        if (submit(net) { drainTask(explicit = false) } == null) drainsPending--
+        if (submit(net) { drainTask(explicit = lifecycle) } == null) drainsPending--
     }
 
     /** Runs on the net thread. `drainsPending` is decremented in the same critical section that decides to stop. */
@@ -647,6 +655,7 @@ public class PixelfreeCore @JvmOverloads constructor(
                     }
                     body = next.first
                     ids = next.second
+                    log("sending ${ids.size} events (explicit=$explicit, ${queue.size} queued)", null)
                 }
                 val res = try {
                     transport.send(body)
@@ -730,6 +739,7 @@ public class PixelfreeCore @JvmOverloads constructor(
                 val base = minOf(MAX_BACKOFF_MS.toDouble(), 1000.0 * Math.pow(2.0, (backoffAttempt - 1).toDouble()))
                 val delay = Math.round(base * (0.5 + random.nextDouble() * 0.5))
                 backoffUntil = clock.nowMs() + delay
+                log("upload failed (status $s); retry #$backoffAttempt in ${delay}ms, ${queue.size} queued", null)
                 scheduleRetry(delay)
                 persistQueue(true)
                 return false

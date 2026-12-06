@@ -1,0 +1,160 @@
+{
+  "description": "v1.1 screen_tree, scroll_sample and a tap on a tree node.",
+  "expect": {
+    "status": 202,
+    "accepted": 3,
+    "rejected": []
+  },
+  "batch": {
+    "protocol_version": 1,
+    "project_key": "pk_test_fixture",
+    "batch_id": "0b8a4a6e-0000-4000-8000-0000000000e1",
+    "sent_at": 1764590460000,
+    "sdk": {
+      "name": "pixelfree-react-native",
+      "version": "0.1.0"
+    },
+    "app": {
+      "version": "1.0.0"
+    },
+    "device": {
+      "platform": "ios",
+      "ui_toolkit": "flutter"
+    },
+    "anon_id": "a3f1c2d4-0000-4000-8000-000000000001",
+    "events": [
+      {
+        "id": "0b8a4a6e-0000-4000-8000-000000000100",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 1,
+        "ts": 1764590401001,
+        "type": "screen_tree",
+        "purpose": "replay",
+        "screen_id": "product/:id",
+        "tree_hash": "9f3a0c1d77e2b410",
+        "viewport": {
+          "w": 411.4,
+          "h": 914.3
+        },
+        "nodes": [
+          {
+            "id": "a:5c1e09aa",
+            "p": -1,
+            "k": "view",
+            "x": 0,
+            "y": 0,
+            "w": 411.4,
+            "h": 914.3,
+            "bg": "#ffffffff"
+          },
+          {
+            "id": "a:0b7d2f10",
+            "p": 0,
+            "k": "scroll",
+            "x": 0,
+            "y": 56,
+            "w": 411.4,
+            "h": 858.3,
+            "cw": 411.4,
+            "ch": 2140,
+            "sx": 0,
+            "sy": 0
+          },
+          {
+            "id": "a:77aa0c01",
+            "p": 1,
+            "k": "image",
+            "x": 16,
+            "y": 16,
+            "w": 379.4,
+            "h": 240,
+            "r": 12
+          },
+          {
+            "id": "a:1f2e3d4c",
+            "p": 1,
+            "k": "text",
+            "x": 16,
+            "y": 272,
+            "w": 379.4,
+            "h": 58,
+            "fg": "#111111ff",
+            "fs": 22,
+            "fw": 700,
+            "ta": "l",
+            "ln": 2,
+            "lw": 0.46
+          },
+          {
+            "id": "a:2a2a2a2a",
+            "p": 1,
+            "k": "input",
+            "x": 16,
+            "y": 400,
+            "w": 379.4,
+            "h": 48,
+            "bc": "#ccccccff",
+            "bw": 1,
+            "r": 8,
+            "m": true
+          },
+          {
+            "id": "add_to_cart",
+            "p": 1,
+            "k": "button",
+            "x": 16,
+            "y": 2060,
+            "w": 379.4,
+            "h": 48,
+            "bg": "#ffc700ff",
+            "r": 24,
+            "o": 0.9
+          }
+        ]
+      },
+      {
+        "id": "0b8a4a6e-0000-4000-8000-000000000101",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 2,
+        "ts": 1764590401002,
+        "type": "scroll_sample",
+        "purpose": "replay",
+        "screen_id": "product/:id",
+        "node": "a:0b7d2f10",
+        "samples": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            100,
+            240.5,
+            0
+          ],
+          [
+            200,
+            612,
+            0
+          ]
+        ]
+      },
+      {
+        "id": "0b8a4a6e-0000-4000-8000-000000000102",
+        "session_id": "5e1f0c2a-7d3b-4c8e-9a6f-1b2c3d4e5f60",
+        "seq": 3,
+        "ts": 1764590401003,
+        "type": "tap",
+        "purpose": "analytics",
+        "screen_id": "product/:id",
+        "target_id": "add_to_cart",
+        "x": 0.5,
+        "y": 0.9,
+        "node": "add_to_cart",
+        "nx": 0.42,
+        "ny": 0.5,
+        "tree_hash": "9f3a0c1d77e2b410"
+      }
+    ]
+  }
+}
