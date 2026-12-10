@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini Shop analytics</title>
+<style>
+  :root { color-scheme: light; --ink:#1b2130; --muted:#5f6777; --line:#e1e4ea; --accent:#2747c7 }
+  * { box-sizing:border-box } [hidden] { display:none !important }
+  body { margin:0; background:#f6f7f9; color:var(--ink); font:15px/1.45 system-ui, sans-serif }
+  main { max-width:1100px; margin:auto; padding:28px 20px 60px }
+  h1 { font-size:24px; margin:0 0 14px } h2 { font-size:16px; margin:0 0 12px }
+  p { margin:0 0 12px } .muted, small { color:var(--muted) }
+  button, select { font:inherit; color:inherit; border:1px solid var(--line); background:#fff; border-radius:8px; padding:7px 13px; cursor:pointer }
+  button:hover { border-color:var(--muted) } :focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+  button:disabled { opacity:.45; cursor:default }
+  button[aria-pressed=true], button[aria-selected=true], button.primary { background:var(--accent); border-color:var(--accent); color:#fff }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:22px }
+  .totals { display:flex; flex-wrap:wrap; gap:10px 36px; margin-bottom:26px }
+  .totals b { display:block; font-size:28px; font-variant-numeric:tabular-nums } .totals span { color:var(--muted) }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:16px }
+  .card { background:#fff; border-radius:12px; padding:18px; min-width:0 }
+  .row { display:grid; grid-template-columns:minmax(0,1fr) 90px 36px; gap:10px; align-items:center; padding:4px 0 }
+  .row span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  .row i { height:8px; border-radius:4px; background:var(--accent); min-width:3px }
+  .row b { text-align:right; font-variant-numeric:tabular-nums }
+  .session { border-top:1px solid var(--line); padding:12px 0 } .session:first-child { border:0 }
+  .session header { display:flex; gap:10px; align-items:center; flex-wrap:wrap } .session button { margin-left:auto; padding:4px 11px }
+  .steps { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px }
+  .steps span { background:#eef0f5; border-radius:6px; padding:2px 8px; font-size:13px } .steps .screen { background:#dfe6fb; color:#1c3596; font-weight:600 }
+  .split { display:flex; flex-wrap:wrap; gap:26px; align-items:flex-start } .split > .card { flex:1 1 320px }
+  /* a page drawn from its layout events */
+  .phone { position:relative; flex:none; max-width:100%; background:#f6f7f9; border:7px solid #20263a; border-radius:30px; overflow:hidden }
+  .phone.wide { border-radius:12px }
+  .wire { position:relative; overflow:hidden } .wire canvas { position:absolute; inset:0; pointer-events:none }
+  .n { position:absolute; overflow:visible } .n.clip { overflow:hidden } .n .in { position:absolute; inset:0 }
+  .n .ln { position:absolute; border-radius:99px; opacity:.5 }
+  .n.img::after { content:''; position:absolute; inset:0; margin:auto; width:34%; max-width:54px; aspect-ratio:1.25; border-radius:5px; border:2px solid rgba(60,70,95,.4); background:linear-gradient(135deg,transparent 52%,rgba(60,70,95,.28) 52%) }
+  .n.icon::after { content:''; position:absolute; inset:18%; border-radius:30%; background:currentColor; opacity:.45 }
+  .n.mask { background:repeating-linear-gradient(45deg,#d5d9e2 0 6px,#e8ebf1 6px 12px) }
+  .n.hit { outline:3px solid #d9480f; outline-offset:1px; z-index:5 }
+  .dot { position:absolute; width:30px; height:30px; margin:-15px; border-radius:50%; background:rgba(217,72,15,.35); border:3px solid #d9480f; z-index:6 }
+  .legend { width:160px; height:10px; border-radius:5px; background:linear-gradient(90deg,#3b6fe0,#22b573,#f5c400,#e03131) }
+  .events { max-height:560px; overflow:auto } .events button { display:flex; gap:12px; width:100%; text-align:left; border:0; padding:6px 10px; background:none }
+  .events button[aria-current=true] { background:#dfe6fb; color:#1c3596; font-weight:600 } .events time { color:var(--muted); width:46px; flex:none; font-variant-numeric:tabular-nums; font-weight:400 }
+  input[type=range] { width:100%; accent-color:var(--accent) }
+</style>
+<main>
+  <h1>Mini Shop analytics</h1>
+  <nav class="bar" role="tablist">
+    <button role="tab" data-view="overview">Overview</button>
+    <button role="tab" data-view="hotspots">Hotspots</button>
+    <button role="tab" data-view="session">Session preview</button>
+  </nav>
+
+  <div id="overview">
+    <div class="totals" id="totals"></div>
+    <div class="grid" id="bars"></div>
+    <div class="card" style="margin-top:16px"><h2>Latest sessions</h2><div id="sessions"></div></div>
+  </div>
+
+  <div id="hotspots" hidden>
+    <div class="bar" id="hs-screens"></div>
+    <div class="bar"><button data-device="phone">Phone</button><button data-device="wide">Computer</button></div>
+    <div class="split">
+      <div id="hs-phone"></div>
+      <div class="card">
+        <h2 id="hs-title"></h2>
+        <div class="bar" style="margin-bottom:14px"><small>Fewer taps</small><div class="legend"></div><small>More taps</small></div>
+        <div id="hs-targets"></div>
+        <p class="muted" id="hs-note" style="margin-top:14px"></p>
+      </div>
+    </div>
+  </div>
+
+  <div id="session" hidden>
+    <div class="bar"><select id="ss-pick" aria-label="Session"></select></div>
+    <div class="split">
+      <div>
+        <div id="ss-phone"></div>
+        <div class="bar" style="margin:14px 0 6px"><button id="ss-prev">Back</button><button id="ss-play" class="primary">Play</button><button id="ss-next">Next</button></div>
+        <input type="range" id="ss-seek" min="0" value="0" aria-label="Position in session">
+      </div>
+      <div class="card"><h2>What the user did</h2><div class="events" id="ss-events"></div></div>
+    </div>
+    <p class="muted" style="margin-top:14px">Redrawn from user events: layout, colours, taps and scrolling. Text appears as bars; no screenshots or text are collected.</p>
+  </div>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e };
+  const get = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json() };
+  const SCREENS = ['home', 'product', 'wishlist', 'cart', 'profile'];
+  const words = (id) => id.startsWith('auto:') ? 'Elsewhere on the page' : id.replace(/^(tab|category)_/, '').replace(/_p\d+$/, '').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+
+  const bars = (rows, empty = 'Nothing yet') => {
+    const max = Math.max(1, ...rows.map((r) => r.n));
+    return rows.length ? rows.map((r) => {
+      const d = el('div', 'row'), i = el('i'), name = el('span', '', r.label); name.title = r.label; i.style.width = `${r.n / max * 100}%`;
+      d.append(name, i, el('b', '', r.n)); return d;
+    }) : [el('small', '', empty)];
+  };
+  const panel = (title, rows) => { const s = el('div', 'card'); s.append(el('h2', '', title), ...bars(rows)); return s };
+
+  // ── redrawing a page from its screen tree: boxes, colours and text-shaped bars ──
+  /**
+   * full: unroll the main scroll area to its whole length (what sits below it, like a tab
+   * bar, moves down). Otherwise draw one screenful and allow scrolling with scrollTo().
+   */
+  function drawPage(tree, { width, full = false }) {
+    const { viewport, nodes } = tree, k = width / viewport.w;
+    const size = nodes.map((n) => ({ x: n.x, y: n.y, w: n.w, h: n.h }));
+    let grow = 0;
+    if (full) {
+      let main = -1;
+      nodes.forEach((n, i) => { if (n.ch > n.h + 1 && (main < 0 || n.w * n.h > nodes[main].w * nodes[main].h)) main = i });
+      if (main >= 0) {
+        grow = nodes[main].ch - nodes[main].h;
+        for (let i = main; i >= 0; i = nodes[i].p) {
+          const bottom = nodes[i].y + nodes[i].h;
+          nodes.forEach((n, j) => { if (j !== i && n.p === nodes[i].p && n.y >= bottom - 2) size[j].y += grow });
+          size[i].h += grow;
+        }
+      }
+    }
+    const height = (full ? size[0].h : viewport.h) * k;
+    const page = el('div', 'wire'); page.style.width = width + 'px'; page.style.height = height + 'px';
+    const boxes = new Map(), inner = [], abs = [];
+    nodes.forEach((n, i) => {
+      const s = size[i], d = el('div', 'n'), st = d.style;
+      Object.assign(st, { left: s.x * k + 'px', top: s.y * k + 'px', width: s.w * k + 'px', height: s.h * k + 'px' });
+      if (n.bg) st.background = n.bg;
+      if (n.r) st.borderRadius = n.r * k + 'px';
+      if (n.bw) st.boxShadow = `inset 0 0 0 ${Math.max(1, n.bw * k)}px ${n.bc}`;
+      if (n.o !== undefined) st.opacity = n.o;
+      if (!n.id.startsWith('a:')) d.title = words(n.id);
+      if (n.m) d.classList.add('mask');
+      else if (n.k === 'image') d.classList.add('img');
+      else if (n.k === 'icon') d.classList.add('icon');
+      else if (n.k === 'text') {
+        const rows = Math.min(60, Math.max(1, n.ln ?? 1)), row = s.h / rows, bar = Math.min(row * .8, (n.fs ?? 14) * .62);
+        for (let l = 0; l < rows; l++) {
+          const w = s.w * (l === rows - 1 ? n.lw ?? (rows > 1 ? .6 : 1) : .97), b = el('div', 'ln');
+          Object.assign(b.style, { width: w * k + 'px', height: bar * k + 'px', top: (l * row + (row - bar) / 2) * k + 'px', left: (n.ta === 'c' ? (s.w - w) / 2 : n.ta === 'r' ? s.w - w : 0) * k + 'px', background: n.fg ?? '#888' });
+          if ((n.fw ?? 400) >= 600) b.style.opacity = .72;
+          d.append(b);
+        }
+      }
+      let holder = d;
+      if (n.cw !== undefined) { d.classList.add('clip'); holder = el('div', 'in'); d.append(holder) }
+      (n.p < 0 ? page : inner[n.p]).append(d); inner[i] = holder;
+      const up = n.p < 0 ? { x: 0, y: 0 } : abs[n.p]; abs[i] = { x: up.x + s.x, y: up.y + s.y };
+      boxes.set(n.id, { el: d, holder, node: n, x: abs[i].x * k, y: abs[i].y * k, w: s.w * k, h: s.h * k });
+    });
+    const scrollTo = (id, x, y) => { const b = boxes.get(id); if (b) b.holder.style.transform = `translate(${-x * k}px,${-y * k}px)` };
+    const frame = el('div', 'phone' + (viewport.w < 600 ? '' : ' wide')); frame.append(page);
+    return { page, height, boxes, scrollTo, frame };
+  }
+
+  function paintHeat(points, width, height) {
+    const c = el('canvas'); c.width = width; c.height = height;
+    const g = c.getContext('2d'), R = 26;
+    // Strength is relative to the busiest spot on this page.
+    const near = points.map((p) => points.filter((q) => Math.hypot(p.x - q.x, p.y - q.y) < R * .7).length);
+    const a = Math.max(.12, .95 / Math.max(1, ...near));
+    for (const p of points) {
+      const s = g.createRadialGradient(p.x, p.y, 2, p.x, p.y, R);
+      s.addColorStop(0, `rgba(0,0,0,${a})`); s.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = s; g.fillRect(p.x - R, p.y - R, 2 * R, 2 * R);
+    }
+    const ramp = el('canvas'); ramp.width = 256; ramp.height = 1; const rg = ramp.getContext('2d');
+    const lg = rg.createLinearGradient(0, 0, 256, 0); ['#3b6fe0', '#22b573', '#f5c400', '#e03131'].forEach((k, i) => lg.addColorStop(i / 3, k));
+    rg.fillStyle = lg; rg.fillRect(0, 0, 256, 1); const pal = rg.getImageData(0, 0, 256, 1).data;
+    const img = g.getImageData(0, 0, width, height), d = img.data;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3]) { const v = d[i + 3]; d.set(pal.subarray(v * 4, v * 4 + 3), i); d[i + 3] = Math.min(215, 60 + v) * Math.min(1, v / 24) }
+    g.putImageData(img, 0, 0);
+    return c;
+  }
+
+  // ── overview ──
+  let latest = [];
+  async function overview() {
+    const d = await get('/admin/summary'); latest = d.sessions;
+    $('totals').replaceChildren(...[['Events', 'events'], ['Sessions', 'sessions'], ['Users', 'users'], ['Screen views', 'screen_views'], ['Taps', 'taps']].map(([l, k]) => { const x = el('div'); x.append(el('b', '', d.totals[k]), el('span', '', l)); return x }));
+    const f = d.funnel;
+    $('bars').replaceChildren(
+      panel('Sessions reaching each step', f.sessions ? [['Opened the app', f.sessions], ['Viewed a product', f.product], ['Added to cart', f.add_to_cart], ['Placed an order', f.purchase]].map(([label, n]) => ({ label, n })) : []),
+      panel('Screen views', d.screens), panel('Taps', d.taps), panel('Custom events', d.custom));
+    $('sessions').replaceChildren(...d.sessions.map((s) => {
+      const x = el('div', 'session'), h = el('header'), steps = el('div', 'steps'), b = el('button', '', 'Preview');
+      b.onclick = () => { pick = s.session_id; show('session') };
+      h.append(el('b', '', new Date(s.started).toLocaleString()), el('small', '', `${s.platform}, ${s.seconds}s, ${s.n} events`), b);
+      for (const t of s.steps ?? []) steps.append(el('span', t.startsWith('▸') ? 'screen' : '', t.replace('▸ ', '')));
+      x.append(h, steps); return x;
+    }));
+  }
+
+  // ── hotspots ──
+  let screen = 'home', device = 'phone', hsLast = '';
+  async function hotspots() {
+    const key = screen + device, d = await get(`/admin/hotspots?screen=${screen}&device=${device}`);
+    if (key !== screen + device) return; // the user switched meanwhile
+    const sig = key + JSON.stringify(d); if (sig === hsLast) return; hsLast = sig;
+    $('hs-screens').replaceChildren(...SCREENS.map((s) => { const b = el('button', '', words(s)); b.setAttribute('aria-pressed', s === screen); b.onclick = () => { screen = s; hotspots() }; return b }));
+    document.querySelectorAll('[data-device]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.device === device));
+    const total = d.targets.reduce((n, t) => n + t.n, 0);
+    $('hs-title').textContent = `${words(screen)}: ${total} tap${total === 1 ? '' : 's'}`;
+    $('hs-targets').replaceChildren(...bars(d.targets, 'No taps on this page yet.'));
+    $('hs-note').textContent = d.unplaced ? `${d.unplaced} tap(s) were on items that are not in the page shown here, so they are counted but not drawn.` : '';
+    if (!d.tree) return void $('hs-phone').replaceChildren(el('p', 'muted', `No ${device === 'phone' ? 'phone' : 'computer'} visit to this page yet.`));
+    const width = device === 'phone' ? 330 : Math.min(640, document.querySelector('main').clientWidth - 60);
+    const p = drawPage(d.tree, { width, full: true });
+    const pts = d.points.map((q) => { const b = p.boxes.get(q.node); return { x: b.x + q.nx * b.w, y: b.y + q.ny * b.h } });
+    if (pts.length) p.page.append(paintHeat(pts, width, Math.round(p.height)));
+    $('hs-phone').replaceChildren(p.frame);
+  }
+  document.querySelectorAll('[data-device]').forEach((b) => b.onclick = () => { device = b.dataset.device; hotspots() });
+
+  // ── session preview ──
+  let pick = null, trees = {}, all = [], steps = [], at = 0, playing = null, rolling = null;
+  const label = (e) => ({ session_start: 'Opened the app', app_background: 'Left the app', app_foreground: 'Came back', screen_view: `Opened ${words(e.screen_id ?? '')}`, tap: `Tapped ${e.target_id?.startsWith('auto:') ? 'elsewhere on the page' : words(e.target_id ?? '')}`, scroll_sample: 'Scrolled', custom: (e.name ?? '').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()), error_summary: `Error: ${e.error_type}` })[e.type] ?? e.type;
+  async function session() {
+    await overview(); pick ??= latest[0]?.session_id;
+    $('ss-pick').replaceChildren(...latest.map((s) => { const o = el('option', '', `${new Date(s.started).toLocaleString()}, ${s.n} events`); o.value = s.session_id; o.selected = s.session_id === pick; return o }));
+    if (!pick) return void $('ss-phone').replaceChildren(el('p', 'muted', 'No sessions yet.'));
+    const d = await get(`/admin/session?id=${pick}`); trees = d.trees;
+    all = d.events.sort((a, b) => a.ts - b.ts || a.seq - b.seq); // a scroll is dated from when it began
+    steps = all.filter((e) => e.type !== 'screen_tree' && e.type !== 'scroll_summary'); at = 0; stop();
+    $('ss-seek').max = steps.length - 1;
+    $('ss-events').replaceChildren(...steps.map((e, i) => { const b = el('button'); b.append(el('time', '', `${((e.ts - steps[0].ts) / 1000).toFixed(1)}s`), el('span', '', label(e))); b.onclick = () => { stop(); go(i) }; return b }));
+    go(0);
+  }
+  /** The look of the page at event `e`, and how far it was scrolled by then. */
+  function pageAt(e) {
+    const pos = all.indexOf(e);
+    let open = pos; while (open > 0 && all[open].type !== 'screen_view') open--;
+    let end = all.findIndex((x, i) => i > pos && x.type === 'screen_view'); if (end < 0) end = all.length;
+    const name = all[open].screen_id ?? e.screen_id ?? all.slice(pos).find((x) => x.screen_id)?.screen_id;
+    const seen = (from, to) => all.slice(from, to).filter((x) => x.type === 'screen_tree' && x.screen_id === name);
+    // A page's look arrives just after it opens, so look ahead within the visit, then at earlier visits.
+    const shot = seen(open, pos).at(-1) ?? seen(pos, end)[0] ?? seen(0, open).at(-1) ?? seen(end, all.length)[0];
+    const tree = trees[e.tree_hash] ?? trees[shot?.tree_hash];
+    const scroll = { ...(shot?.scroll ?? {}) };
+    for (const x of all.slice(open, pos)) if (x.type === 'scroll_sample') scroll[x.node] = [x.samples.at(-1)[2], x.samples.at(-1)[1]];
+    return { tree, scroll };
+  }
+  function go(i) {
+    clearInterval(rolling);
+    at = Math.max(0, Math.min(steps.length - 1, i)); const e = steps[at], { tree, scroll } = pageAt(e);
+    if (tree) {
+      const width = tree.viewport.w < 600 ? 330 : Math.min(640, document.querySelector('main').clientWidth - 60), k = width / tree.viewport.w;
+      const p = drawPage(tree, { width });
+      for (const id in scroll) p.scrollTo(id, ...scroll[id]);
+      if (e.type === 'tap') {
+        const on = p.boxes.get(e.node), named = p.boxes.get(e.target_id) ?? on;
+        named?.el.classList.add('hit');
+        if (on) {
+          // If the recorded offset is out of date, bring the tapped spot back to where the finger was.
+          let up = on.node; while (up.p >= 0 && up.cw === undefined) up = tree.nodes[up.p];
+          if (up.cw !== undefined) {
+            const was = scroll[up.id] ?? [0, 0], drawnY = on.y + e.ny * on.h - was[1] * k, off = (drawnY - e.y * tree.viewport.h * k) / k;
+            if (Math.abs(off) > 12) p.scrollTo(up.id, was[0], Math.max(0, was[1] + off));
+          }
+          const dot = el('div', 'dot'); dot.style.left = e.nx * 100 + '%'; dot.style.top = e.ny * 100 + '%'; on.el.append(dot);
+        }
+      }
+      if (e.type === 'scroll_sample') {
+        const t0 = Date.now(), list = e.samples; p.scrollTo(e.node, list[0][2], list[0][1]);
+        rolling = setInterval(() => { const now = Date.now() - t0, s = list.filter((x) => x[0] <= now).at(-1) ?? list[0]; p.scrollTo(e.node, s[2], s[1]); if (now > list.at(-1)[0]) clearInterval(rolling) }, 40);
+      }
+      $('ss-phone').replaceChildren(p.frame);
+    } else $('ss-phone').replaceChildren(el('p', 'muted', 'No layout was received for this page (older visits were saved before this view existed).'));
+    $('ss-seek').value = at; $('ss-prev').disabled = at === 0; $('ss-next').disabled = at === steps.length - 1;
+    [...$('ss-events').children].forEach((b, n) => b.setAttribute('aria-current', n === at));
+    const list = $('ss-events'), cur = list.children[at];
+    if (cur.offsetTop < list.scrollTop + list.offsetTop || cur.offsetTop + cur.offsetHeight > list.scrollTop + list.offsetTop + list.clientHeight) list.scrollTop = cur.offsetTop - list.offsetTop - 80;
+  }
+  function stop() { clearTimeout(playing); playing = null; $('ss-play').textContent = 'Play' }
+  function play() {
+    if (at >= steps.length - 1) return stop();
+    $('ss-play').textContent = 'Pause';
+    playing = setTimeout(() => { go(at + 1); play() }, Math.max(500, Math.min(1500, steps[at + 1].ts - steps[at].ts)));
+  }
+  $('ss-play').onclick = () => { if (playing) return stop(); if (at >= steps.length - 1) go(0); play() };
+  $('ss-prev').onclick = () => { stop(); go(at - 1) }; $('ss-next').onclick = () => { stop(); go(at + 1) };
+  $('ss-seek').oninput = (e) => { stop(); go(Number(e.target.value)) };
+  $('ss-pick').onchange = (e) => { pick = e.target.value; session() };
+
+  // ── views ──
+  const views = { overview, hotspots, session }; let view;
+  function show(v) {
+    view = v in views ? v : 'overview'; history.replaceState(null, '', '#' + view); stop();
+    for (const k in views) $(k).hidden = k !== view;
+    document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-selected', b.dataset.view === view));
+    views[view]().catch(console.error);
+  }
+  document.querySelectorAll('[data-view]').forEach((b) => b.onclick = () => show(b.dataset.view));
+  show(location.hash.slice(1));
+  // The session being previewed stays still; the other views follow new events.
+  setInterval(() => { if (view !== 'session') views[view]().catch(() => {}) }, 3000);
+</script>
+</html>

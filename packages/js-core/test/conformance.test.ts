@@ -23,8 +23,8 @@ interface Scenario {
   };
 }
 
-const scenarios: Scenario[] = JSON.parse(
-  readFileSync(resolve(__dirname, '../../../protocol/fixtures/conformance/scenarios.v1.json'), 'utf8'),
+const scenarios: Scenario[] = ['scenarios.v1.json', 'scenarios.v1_1.json'].flatMap((f) =>
+  JSON.parse(readFileSync(resolve(__dirname, '../../../protocol/fixtures/conformance', f), 'utf8')),
 );
 
 const schema = JSON.parse(
@@ -87,7 +87,7 @@ async function run(s: Scenario) {
         core.screen(st.screen_id as string, st.layout_id ? { layoutId: st.layout_id as string } : undefined);
         break;
       case 'tap':
-        core.tap(st.target_id as string, st.x === undefined ? undefined : { x: st.x as number, y: st.y as number });
+        core.tap(st.target_id as string, st.x === undefined ? undefined : { x: st.x as number, y: st.y as number, node: st.node as string, nx: st.nx as number, ny: st.ny as number, tree_hash: st.tree_hash as string });
         break;
       case 'scroll':
         core.scroll(st.target_id as string, st.max_offset_y as number, st.duration_ms as number);
@@ -118,6 +118,12 @@ async function run(s: Scenario) {
         break;
       case 'layout':
         core.layout(st.viewport as never, st.nodes as never);
+        break;
+      case 'tree':
+        core.screenTree(st.viewport as never, st.nodes as never);
+        break;
+      case 'scroll_sample':
+        core.scrollSample(st.screen_id as string, st.node as string, st.started_at as number, st.samples as never);
         break;
       case 'request':
         core.request(st.method as string, st.url as string, st.status as number, st.duration_ms as number);

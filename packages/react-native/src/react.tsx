@@ -14,6 +14,7 @@ import {
   useState,
 } from 'react';
 import {
+  Platform,
   Pressable,
   View,
   type LayoutChangeEvent,
@@ -25,7 +26,9 @@ import {
 } from 'react-native';
 import type { Consent, LayoutKind } from '@pixelfree/core';
 import { Pixelfree, type ReactNativeAnalyticsConfig } from './client';
+import { describeNode } from './registry';
 import { toScreenId } from './screenId';
+import { touchPoint } from './touchPoint';
 
 const Ctx = createContext<Pixelfree | null>(null);
 const rootStyle = { flex: 1 } as const;
@@ -83,9 +86,10 @@ export const TrackedView: ForwardRefExoticComponent<TrackedViewProps & RefAttrib
   const setRef = useCallback(
     (v: TrackedViewRef | null) => {
       node.ref.current = v;
+      describeNode(v, { id: analyticsId, kind });
       assignRef(ref, v);
     },
-    [node.ref, ref],
+    [node.ref, ref, analyticsId, kind],
   );
   return (
     <View
@@ -99,6 +103,20 @@ export const TrackedView: ForwardRefExoticComponent<TrackedViewProps & RefAttrib
     />
   );
 });
+
+/** Anything inside is never looked at: screen previews show a hatched block instead. */
+export const PrivateView: ForwardRefExoticComponent<ViewProps & RefAttributes<TrackedViewRef>> = forwardRef<TrackedViewRef, ViewProps>(
+  function PrivateView(props, ref) {
+    const setRef = useCallback(
+      (v: TrackedViewRef | null) => {
+        describeNode(v, { private: true });
+        assignRef(ref, v);
+      },
+      [ref],
+    );
+    return <View collapsable={false} {...props} ref={setRef} />;
+  },
+);
 
 export interface AnalyticsProviderProps {
   /** Read once on mount. */
@@ -118,16 +136,23 @@ export function AnalyticsProvider({ config, client, children }: AnalyticsProvide
     // Only destroy instances we created.
     return client ? undefined : () => instance.destroy();
   }, [client, instance]);
-  if (!instance.autocaptureTaps) return <Ctx.Provider value={instance}>{children}</Ctx.Provider>;
+  const setRoot = useCallback((v: TrackedViewRef | null) => instance.setRootView(v), [instance]);
   // Plain touch handlers observe taps without joining the responder system,
   // so gestures, scrolling and presses behave exactly as before.
   return (
     <Ctx.Provider value={instance}>
       <View
+        ref={setRoot}
         style={rootStyle}
         collapsable={false}
-        onTouchStart={(e) => instance.onRootTouchStart(e.nativeEvent.pageX, e.nativeEvent.pageY, e.nativeEvent.touches?.length ?? 1)}
-        onTouchEnd={(e) => instance.onRootTouchEnd(e.nativeEvent.pageX, e.nativeEvent.pageY)}
+        onTouchStart={(e) => {
+          const p = touchPoint(e.nativeEvent);
+          instance.onRootTouchStart(p.pageX, p.pageY, e.nativeEvent.touches?.length ?? 1);
+        }}
+        onTouchEnd={(e) => {
+          const p = touchPoint(e.nativeEvent);
+          instance.onRootTouchEnd(p.pageX, p.pageY);
+        }}
         onTouchCancel={() => instance.onRootTouchCancel()}
       >
         {children}
@@ -226,9 +251,10 @@ export const TrackedPressable: ForwardRefExoticComponent<TrackedPressableProps &
   const setRef = useCallback(
     (v: TrackedPressableRef | null) => {
       node.ref.current = v;
+      describeNode(v, { id: analyticsId, kind: 'button' });
       assignRef(ref, v);
     },
-    [node.ref, ref],
+    [node.ref, ref, analyticsId],
   );
   const handlePress = useCallback(
     (e: GestureResponderEvent) => {
@@ -244,10 +270,22 @@ export const TrackedPressable: ForwardRefExoticComponent<TrackedPressableProps &
     },
     [a, onPressIn],
   );
+  // react-native-web reports press-in only on release, after the root observer has already
+  // seen the tap; claim it at touch start instead, or every tap is counted twice.
+  const claimTouch =
+    Platform.OS === 'web'
+      ? {
+          onTouchStart: (e: GestureResponderEvent) => {
+            if (!rest.disabled) a?.markExplicitPress();
+            rest.onTouchStart?.(e);
+          },
+        }
+      : undefined;
   return (
     <Pressable
       ref={setRef}
       {...rest}
+      {...claimTouch}
       onPressIn={handlePressIn}
       onLayout={(e) => {
         node.onLayout(e);

@@ -1,0 +1,879 @@
+[
+  {
+    "name": "tree_sent_once_until_it_changes_scroll_offset_ignored",
+    "config": {},
+    "steps": [
+      {
+        "op": "set_consent",
+        "analytics": true,
+        "diagnostics": false,
+        "replay": true
+      },
+      {
+        "op": "screen",
+        "screen_id": "home"
+      },
+      {
+        "op": "tree",
+        "viewport": {
+          "w": 400,
+          "h": 800
+        },
+        "nodes": [
+          {
+            "id": "a:5c1e09aa",
+            "p": -1,
+            "k": "view",
+            "x": 0,
+            "y": 0,
+            "w": 400,
+            "h": 800,
+            "bg": "#ffffffff"
+          },
+          {
+            "id": "a:0b7d2f10",
+            "p": 0,
+            "k": "scroll",
+            "x": 0,
+            "y": 56,
+            "w": 400,
+            "h": 744,
+            "cw": 400,
+            "ch": 2140,
+            "sx": 0,
+            "sy": 0
+          },
+          {
+            "id": "buy",
+            "p": 1,
+            "k": "button",
+            "x": 16,
+            "y": 2060,
+            "w": 368,
+            "h": 48,
+            "bg": "#ffc700ff",
+            "r": 24
+          }
+        ]
+      },
+      {
+        "op": "tree",
+        "viewport": {
+          "w": 400,
+          "h": 800
+        },
+        "nodes": [
+          {
+            "id": "a:5c1e09aa",
+            "p": -1,
+            "k": "view",
+            "x": 0,
+            "y": 0,
+            "w": 400,
+            "h": 800,
+            "bg": "#ffffffff"
+          },
+          {
+            "id": "a:0b7d2f10",
+            "p": 0,
+            "k": "scroll",
+            "x": 0,
+            "y": 56,
+            "w": 400,
+            "h": 744,
+            "cw": 400,
+            "ch": 2140,
+            "sx": 0,
+            "sy": 0
+          },
+          {
+            "id": "buy",
+            "p": 1,
+            "k": "button",
+            "x": 16,
+            "y": 2060,
+            "w": 368,
+            "h": 48,
+            "bg": "#ffc700ff",
+            "r": 24
+          }
+        ]
+      },
+      {
+        "op": "tree",
+        "viewport": {
+          "w": 400,
+          "h": 800
+        },
+        "nodes": [
+          {
+            "id": "a:5c1e09aa",
+            "p": -1,
+            "k": "view",
+            "x": 0,
+            "y": 0,
+            "w": 400,
+            "h": 800,
+            "bg": "#ffffffff"
+          },
+          {
+            "id": "a:0b7d2f10",
+            "p": 0,
+            "k": "scroll",
+            "x": 0,
+            "y": 56,
+            "w": 400,
+            "h": 744,
+            "cw": 400,
+            "ch": 2140,
+            "sx": 0,
+            "sy": 500
+          },
+          {
+            "id": "buy",
+            "p": 1,
+            "k": "button",
+            "x": 16,
+            "y": 2060,
+            "w": 368,
+            "h": 48,
+            "bg": "#ffc700ff",
+            "r": 24
+          }
+        ]
+      }
+    ],
+    "expect": {
+      "events": [
+        {
+          "type": "session_start"
+        },
+        {
+          "type": "screen_view",
+          "screen_id": "home"
+        },
+        {
+          "type": "screen_tree",
+          "purpose": "replay",
+          "screen_id": "home",
+          "tree_hash": "22905ad9a5ad4665"
+        }
+      ]
+    }
+  },
+  {
+    "name": "tree_sent_again_in_a_new_session",
+    "config": {
+      "sessionTimeoutMs": 1000
+    },
+    "steps": [
+      {
+        "op": "set_consent",
+        "analytics": true,
+        "diagnostics": false,
+        "replay": true
+      },
+      {
+        "op": "screen",
+        "screen_id": "home"
+      },
+      {
+        "op": "tree",
+        "viewport": {
+          "w": 400,
+          "h": 800
+        },
+        "nodes": [
+          {
+            "id": "a:5c1e09aa",
+            "p": -1,
+            "k": "view",
+            "x": 0,
+            "y": 0,
+            "w": 400,
+            "h": 800,
+            "bg": "#ffffffff"
+          },
+          {
+            "id": "a:0b7d2f10",
+            "p": 0,
+            "k": "scroll",
+            "x": 0,
+            "y": 56,
+            "w": 400,
+            "h": 744,
+            "cw": 400,
+            "ch": 2140,
+            "sx": 0,
+            "sy": 0
+          },
+          {
+            "id": "buy",
+            "p": 1,
+            "k": "button",
+            "x": 16,
+            "y": 2060,
+            "w": 368,
+            "h": 48,
+            "bg": "#ffc700ff",
+            "r": 24
+          }
+        ]
+      },
+      {
+        "op": "background"
+      },
+      {
+        "op": "advance_time",
+        "ms": 2000
+      },
+      {
+        "op": "foreground"
+      },
+      {
+        "op": "tree",
+        "viewport": {
+          "w": 400,
+          "h": 800
+        },
+        "nodes": [
+          {
+            "id": "a:5c1e09aa",
+            "p": -1,
+            "k": "view",
+            "x": 0,
+            "y": 0,
+            "w": 400,
+            "h": 800,
+            "bg": "#ffffffff"
+          },
+          {
+            "id": "a:0b7d2f10",
+            "p": 0,
+            "k": "scroll",
+            "x": 0,
+            "y": 56,
+            "w": 400,
+            "h": 744,
+            "cw": 400,
+            "ch": 2140,
+            "sx": 0,
+            "sy": 0
+          },
+          {
+            "id": "buy",
+            "p": 1,
+            "k": "button",
+            "x": 16,
+            "y": 2060,
+            "w": 368,
+            "h": 48,
+            "bg": "#ffc700ff",
+            "r": 24
+          }
+        ]
+      }
+    ],
+    "expect": {
+      "events": [
+        {
+          "type": "session_start"
+        },
+        {
+          "type": "screen_view",
+          "screen_id": "home"
+        },
+        {
+          "type": "screen_tree",
+          "purpose": "replay",
+          "screen_id": "home",
+          "tree_hash": "22905ad9a5ad4665"
+        },
+        {
+          "type": "app_background"
+        },
+        {
+          "type": "session_start"
+        },
+        {
+          "type": "app_foreground"
+        },
+        {
+          "type": "screen_view",
+          "screen_id": "home"
+        },
+        {
+          "type": "screen_tree",
+          "purpose": "replay",
+          "screen_id": "home",
+          "tree_hash": "22905ad9a5ad4665"
+        }
+      ]
+    }
+  },
+  {
+    "name": "tree_needs_replay_consent_and_a_screen",
+    "config": {},
+    "steps": [
+      {
+        "op": "set_consent",
+        "analytics": true,
+        "diagnostics": false,
+        "replay": true
+      },
+      {
+        "op": "tree",
+        "viewport": {
+          "w": 400,
+          "h": 800
+        },
+        "nodes": [
+          {
+            "id": "a:5c1e09aa",
+            "p": -1,
+            "k": "view",
+            "x": 0,
+            "y": 0,
+            "w": 400,
+            "h": 800,
+            "bg": "#ffffffff"
+          },
+          {
+            "id": "a:0b7d2f10",
+            "p": 0,
+            "k": "scroll",
+            "x": 0,
+            "y": 56,
+            "w": 400,
+            "h": 744,
+            "cw": 400,
+            "ch": 2140,
+            "sx": 0,
+            "sy": 0
+          },
+          {
+            "id": "buy",
+            "p": 1,
+            "k": "button",
+            "x": 16,
+            "y": 2060,
+            "w": 368,
+            "h": 48,
+            "bg": "#ffc700ff",
+            "r": 24
+          }
+        ]
+      },
+      {
+        "op": "set_consent",
+        "analytics": true,
+        "diagnostics": false,
+        "replay": false
+      },
+      {
+        "op": "screen",
+        "screen_id": "home"
+      },
+      {
+        "op": "tree",
+        "viewport": {
+          "w": 400,
+          "h": 800
+        },
+        "nodes": [
+          {
+            "id": "a:5c1e09aa",
+            "p": -1,
+            "k": "view",
+            "x": 0,
+            "y": 0,
+            "w": 400,
+            "h": 800,
+            "bg": "#ffffffff"
+          },
+          {
+            "id": "a:0b7d2f10",
+            "p": 0,
+            "k": "scroll",
+            "x": 0,
+            "y": 56,
+            "w": 400,
+            "h": 744,
+            "cw": 400,
+            "ch": 2140,
+            "sx": 0,
+            "sy": 0
+          },
+          {
+            "id": "buy",
+            "p": 1,
+            "k": "button",
+            "x": 16,
+            "y": 2060,
+            "w": 368,
+            "h": 48,
+            "bg": "#ffc700ff",
+            "r": 24
+          }
+        ]
+      },
+      {
+        "op": "tap",
+        "target_id": "buy",
+        "x": 0.5,
+        "y": 0.5,
+        "node": "buy",
+        "nx": 0.5,
+        "ny": 0.25,
+        "tree_hash": "22905ad9a5ad4665"
+      }
+    ],
+    "expect": {
+      "events": [
+        {
+          "type": "session_start"
+        },
+        {
+          "type": "screen_view",
+          "screen_id": "home"
+        },
+        {
+          "type": "tap",
+          "target_id": "buy",
+          "x": "$absent",
+          "node": "$absent",
+          "nx": "$absent",
+          "ny": "$absent",
+          "tree_hash": "$absent"
+        }
+      ]
+    }
+  },
+  {
+    "name": "tree_and_samples_never_on_sensitive_screens",
+    "config": {
+      "sensitiveScreens": [
+        "home"
+      ]
+    },
+    "steps": [
+      {
+        "op": "set_consent",
+        "analytics": true,
+        "diagnostics": false,
+        "replay": true
+      },
+      {
+        "op": "screen",
+        "screen_id": "home"
+      },
+      {
+        "op": "tree",
+        "viewport": {
+          "w": 400,
+          "h": 800
+        },
+        "nodes": [
+          {
+            "id": "a:5c1e09aa",
+            "p": -1,
+            "k": "view",
+            "x": 0,
+            "y": 0,
+            "w": 400,
+            "h": 800,
+            "bg": "#ffffffff"
+          },
+          {
+            "id": "a:0b7d2f10",
+            "p": 0,
+            "k": "scroll",
+            "x": 0,
+            "y": 56,
+            "w": 400,
+            "h": 744,
+            "cw": 400,
+            "ch": 2140,
+            "sx": 0,
+            "sy": 0
+          },
+          {
+            "id": "buy",
+            "p": 1,
+            "k": "button",
+            "x": 16,
+            "y": 2060,
+            "w": 368,
+            "h": 48,
+            "bg": "#ffc700ff",
+            "r": 24
+          }
+        ]
+      },
+      {
+        "op": "scroll_sample",
+        "screen_id": "home",
+        "node": "a:0b7d2f10",
+        "started_at": 1764590400000,
+        "samples": [
+          [
+            0,
+            0,
+            0
+          ]
+        ]
+      }
+    ],
+    "expect": {
+      "events": [
+        {
+          "type": "session_start"
+        },
+        {
+          "type": "screen_view",
+          "sensitive": true
+        }
+      ]
+    }
+  },
+  {
+    "name": "tree_with_text_or_broken_parents_is_dropped",
+    "config": {},
+    "steps": [
+      {
+        "op": "set_consent",
+        "analytics": true,
+        "diagnostics": false,
+        "replay": true
+      },
+      {
+        "op": "screen",
+        "screen_id": "home"
+      },
+      {
+        "op": "tree",
+        "viewport": {
+          "w": 400,
+          "h": 800
+        },
+        "nodes": [
+          {
+            "id": "a:5c1e09aa",
+            "p": -1,
+            "k": "view",
+            "x": 0,
+            "y": 0,
+            "w": 400,
+            "h": 800,
+            "bg": "#ffffffff"
+          },
+          {
+            "id": "a:0b7d2f10",
+            "p": 0,
+            "k": "scroll",
+            "x": 0,
+            "y": 56,
+            "w": 400,
+            "h": 744,
+            "cw": 400,
+            "ch": 2140,
+            "sx": 0,
+            "sy": 0
+          },
+          {
+            "id": "buy",
+            "p": 1,
+            "k": "button",
+            "x": 16,
+            "y": 2060,
+            "w": 368,
+            "h": 48,
+            "bg": "#ffc700ff",
+            "r": 24,
+            "text": "hello"
+          }
+        ]
+      },
+      {
+        "op": "tree",
+        "viewport": {
+          "w": 400,
+          "h": 800
+        },
+        "nodes": [
+          {
+            "id": "a:5c1e09aa",
+            "p": -1,
+            "k": "view",
+            "x": 0,
+            "y": 0,
+            "w": 400,
+            "h": 800,
+            "bg": "#ffffffff"
+          },
+          {
+            "id": "a:0b7d2f10",
+            "p": 2,
+            "k": "scroll",
+            "x": 0,
+            "y": 56,
+            "w": 400,
+            "h": 744,
+            "cw": 400,
+            "ch": 2140,
+            "sx": 0,
+            "sy": 0
+          },
+          {
+            "id": "buy",
+            "p": 1,
+            "k": "button",
+            "x": 16,
+            "y": 2060,
+            "w": 368,
+            "h": 48,
+            "bg": "#ffc700ff",
+            "r": 24
+          }
+        ]
+      }
+    ],
+    "expect": {
+      "events": [
+        {
+          "type": "session_start"
+        },
+        {
+          "type": "screen_view",
+          "screen_id": "home"
+        }
+      ]
+    }
+  },
+  {
+    "name": "tap_on_tree_node_and_scroll_sample",
+    "config": {},
+    "steps": [
+      {
+        "op": "set_consent",
+        "analytics": true,
+        "diagnostics": false,
+        "replay": true
+      },
+      {
+        "op": "screen",
+        "screen_id": "home"
+      },
+      {
+        "op": "tree",
+        "viewport": {
+          "w": 400,
+          "h": 800
+        },
+        "nodes": [
+          {
+            "id": "a:5c1e09aa",
+            "p": -1,
+            "k": "view",
+            "x": 0,
+            "y": 0,
+            "w": 400,
+            "h": 800,
+            "bg": "#ffffffff"
+          },
+          {
+            "id": "a:0b7d2f10",
+            "p": 0,
+            "k": "scroll",
+            "x": 0,
+            "y": 56,
+            "w": 400,
+            "h": 744,
+            "cw": 400,
+            "ch": 2140,
+            "sx": 0,
+            "sy": 0
+          },
+          {
+            "id": "buy",
+            "p": 1,
+            "k": "button",
+            "x": 16,
+            "y": 2060,
+            "w": 368,
+            "h": 48,
+            "bg": "#ffc700ff",
+            "r": 24
+          }
+        ]
+      },
+      {
+        "op": "advance_time",
+        "ms": 1000
+      },
+      {
+        "op": "scroll_sample",
+        "screen_id": "home",
+        "node": "a:0b7d2f10",
+        "started_at": 1764590400500,
+        "samples": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            100,
+            120.04,
+            0
+          ]
+        ]
+      },
+      {
+        "op": "tap",
+        "target_id": "buy",
+        "x": 0.5,
+        "y": 0.5,
+        "node": "buy",
+        "nx": 0.5,
+        "ny": 0.25,
+        "tree_hash": "22905ad9a5ad4665"
+      }
+    ],
+    "expect": {
+      "events": [
+        {
+          "type": "session_start"
+        },
+        {
+          "type": "screen_view",
+          "screen_id": "home"
+        },
+        {
+          "type": "screen_tree",
+          "purpose": "replay",
+          "screen_id": "home",
+          "tree_hash": "22905ad9a5ad4665"
+        },
+        {
+          "type": "scroll_sample",
+          "purpose": "replay",
+          "node": "a:0b7d2f10",
+          "ts": 1764590400500,
+          "samples": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              120,
+              0
+            ]
+          ]
+        },
+        {
+          "type": "tap",
+          "x": 0.5,
+          "node": "buy",
+          "nx": 0.5,
+          "ny": 0.25,
+          "tree_hash": "22905ad9a5ad4665"
+        }
+      ]
+    }
+  },
+  {
+    "name": "revoking_replay_purges_trees_and_tap_positions",
+    "config": {},
+    "steps": [
+      {
+        "op": "set_consent",
+        "analytics": true,
+        "diagnostics": false,
+        "replay": true
+      },
+      {
+        "op": "screen",
+        "screen_id": "home"
+      },
+      {
+        "op": "tree",
+        "viewport": {
+          "w": 400,
+          "h": 800
+        },
+        "nodes": [
+          {
+            "id": "a:5c1e09aa",
+            "p": -1,
+            "k": "view",
+            "x": 0,
+            "y": 0,
+            "w": 400,
+            "h": 800,
+            "bg": "#ffffffff"
+          },
+          {
+            "id": "a:0b7d2f10",
+            "p": 0,
+            "k": "scroll",
+            "x": 0,
+            "y": 56,
+            "w": 400,
+            "h": 744,
+            "cw": 400,
+            "ch": 2140,
+            "sx": 0,
+            "sy": 0
+          },
+          {
+            "id": "buy",
+            "p": 1,
+            "k": "button",
+            "x": 16,
+            "y": 2060,
+            "w": 368,
+            "h": 48,
+            "bg": "#ffc700ff",
+            "r": 24
+          }
+        ]
+      },
+      {
+        "op": "tap",
+        "target_id": "buy",
+        "x": 0.5,
+        "y": 0.5,
+        "node": "buy",
+        "nx": 0.5,
+        "ny": 0.25,
+        "tree_hash": "22905ad9a5ad4665"
+      },
+      {
+        "op": "set_consent",
+        "analytics": true,
+        "diagnostics": false,
+        "replay": false
+      }
+    ],
+    "expect": {
+      "events": [
+        {
+          "type": "session_start"
+        },
+        {
+          "type": "screen_view",
+          "screen_id": "home"
+        },
+        {
+          "type": "tap",
+          "x": "$absent",
+          "node": "$absent",
+          "tree_hash": "$absent"
+        }
+      ]
+    }
+  }
+]

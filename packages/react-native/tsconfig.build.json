@@ -3,7 +3,7 @@
   "compilerOptions": {
     "jsx": "react-jsx",
     "lib": [
-      "ES2020"
+      "ES2020", "DOM", "DOM.Iterable"
     ],
     "types": [],
     "outDir": "dist",

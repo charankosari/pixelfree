@@ -3,4 +3,5 @@ packages:
   - "packages/react-native"
   - "dashboard"
   - "examples/expo-shop"
+  - "examples/mini-shop"
   - "testbed"

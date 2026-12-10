@@ -1,6 +1,7 @@
 import { uuidv4 } from './ids';
 import { hostAllowed, hostOf, normalizeMethod, templateRoute } from './network';
-import { isIdent, validateEvent, validateProps } from './validate';
+import { treeHash } from './tree';
+import { isIdent, validateEvent, validateProps, validateTreeNodes, validateViewport } from './validate';
 import {
   NO_CONSENT,
   type AnalyticsConfig,
@@ -15,6 +16,8 @@ import {
   type SdkStats,
   type Timers,
   type TransportResult,
+  type TreeHit,
+  type TreeNode,
 } from './types';
 
 const KEY_CONSENT = 'pixelfree.consent';
@@ -45,7 +48,17 @@ interface StoredQueue {
   pending?: { b: string; a: string; ids: string[] } | null;
 }
 
-type EventInput = Omit<AnalyticsEvent, 'id' | 'session_id' | 'seq' | 'ts' | 'purpose'>;
+type EventInput = Omit<AnalyticsEvent, 'id' | 'session_id' | 'seq' | 'ts' | 'purpose'> & { ts?: number };
+
+/** Everything on a tap that says where it landed; only kept with replay consent. */
+function stripPosition(e: AnalyticsEvent): void {
+  delete e.x;
+  delete e.y;
+  delete e.node;
+  delete e.nx;
+  delete e.ny;
+  delete e.tree_hash;
+}
 
 const defaultTimers: Timers = {
   setTimeout(fn, ms) {
@@ -97,6 +110,9 @@ export class AnalyticsCore {
   /** Last keyframe signature per screen, valid only within `layoutSession`. */
   private lastKeyframe = new Map<string, string>();
   private layoutSession: string | null = null;
+  /** Hash of the last screen tree per screen, valid only within `treeSession`. */
+  private lastTree = new Map<string, string>();
+  private treeSession: string | null = null;
   private fgAnchor: number;
   private backgroundAt: number | null = null;
 
@@ -191,8 +207,7 @@ export class AnalyticsCore {
         continue;
       }
       if (!replay) {
-        delete e.x;
-        delete e.y;
+        stripPosition(e);
       }
       this.queue.push({ event: e, anonId: item.a });
     }
@@ -259,10 +274,10 @@ export class AnalyticsCore {
     });
   }
 
-  tap(targetId: string, coords?: { x?: number; y?: number }): void {
+  tap(targetId: string, coords?: { x?: number; y?: number } & Partial<TreeHit>): void {
     this.safe(() => {
       if (!this.consent.analytics || this.onSensitiveScreen()) return;
-      this.emit({ type: 'tap', target_id: targetId, x: coords?.x, y: coords?.y }, 'analytics');
+      this.emit({ type: 'tap', target_id: targetId, x: coords?.x, y: coords?.y, node: coords?.node, nx: coords?.nx, ny: coords?.ny, tree_hash: coords?.tree_hash }, 'analytics');
     });
   }
 
@@ -311,6 +326,49 @@ export class AnalyticsCore {
         }
         this.lastKeyframe.set(screen, sig);
       }
+    });
+  }
+
+  /** May the current screen's tree be captured now? (Cheap check before walking the UI.) */
+  wantsTree(): boolean {
+    return this.initialized && !this.disposed && this.consent.analytics && this.consent.replay && this.currentScreen !== null && !this.onSensitiveScreen();
+  }
+
+  /**
+   * The whole current screen (protocol §4e). Returns its hash (null if refused); `sent` is
+   * false when it equals the last tree of this screen in this session.
+   */
+  screenTree(viewport: Viewport, nodes: TreeNode[]): { hash: string; sent: boolean } | null {
+    let result: { hash: string; sent: boolean } | null = null;
+    this.safe(() => {
+      if (!this.wantsTree() || !this.currentScreen) return;
+      if (!validateViewport(viewport) || !validateTreeNodes(nodes)) {
+        this.dropInvalid('screen_tree', 'shape');
+        return;
+      }
+      const screen = this.currentScreen;
+      const hash = treeHash(viewport, nodes);
+      if (this.treeSession === this.session?.id && this.lastTree.get(screen) === hash) {
+        result = { hash, sent: false };
+        return;
+      }
+      if (!this.emit({ type: 'screen_tree', screen_id: screen, tree_hash: hash, viewport, nodes }, 'replay')) return;
+      if (this.treeSession !== this.session?.id) {
+        this.lastTree.clear();
+        this.treeSession = this.session?.id ?? null;
+      }
+      this.lastTree.set(screen, hash);
+      result = { hash, sent: true };
+    });
+    return result;
+  }
+
+  /** Offsets of one scroll container: `[ms since startedAt, y, x]`, 1–50 samples (protocol §4e). */
+  scrollSample(screenId: string, node: string, startedAt: number, samples: [number, number, number][]): void {
+    this.safe(() => {
+      if (!(this.consent.analytics && this.consent.replay) || this.sensitive.has(screenId)) return;
+      const rounded = samples.map(([dt, y, x]) => [Math.round(dt), Math.round(y * 10) / 10, Math.round(x * 10) / 10] as [number, number, number]);
+      this.emit({ type: 'scroll_sample', screen_id: screenId, node, samples: rounded, ts: Math.round(startedAt) }, 'replay');
     });
   }
 
@@ -475,8 +533,7 @@ export class AnalyticsCore {
     if (prevReplay && !nowReplay) {
       this.purge(['replay']);
       for (const { event } of this.queue) {
-        delete event.x;
-        delete event.y;
+        stripPosition(event);
       }
     }
 
@@ -561,8 +618,7 @@ export class AnalyticsCore {
     }
     // Coordinates are validated above, then kept only with replay consent.
     if (event.type === 'tap' && !(this.consent.analytics && this.consent.replay)) {
-      delete event.x;
-      delete event.y;
+      stripPosition(event);
     }
 
     this.session.seq = event.seq;

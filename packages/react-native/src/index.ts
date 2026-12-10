@@ -8,6 +8,7 @@ export {
   useScrollTracking,
   TrackedPressable,
   TrackedView,
+  PrivateView,
   LayoutScope,
   useLayoutNode,
   type TrackedViewProps,

@@ -2,7 +2,8 @@
  * Local validation mirroring protocol/schema/batch.v1.schema.json.
  * Invalid events are dropped entirely, never truncated (protocol §5b).
  */
-import type { AnalyticsEvent, LayoutNode, Props, Viewport } from './types';
+import { MAX_TREE_NODES } from './tree';
+import type { AnalyticsEvent, LayoutNode, Props, TreeNode, Viewport } from './types';
 
 export const LAYOUT_KINDS = new Set(['button', 'text', 'image', 'input', 'list', 'card', 'container', 'other']);
 export const MAX_LAYOUT_NODES = 200;
@@ -63,6 +64,53 @@ export function validateNodes(nodes: unknown): nodes is LayoutNode[] {
   return true;
 }
 
+const TREE_KINDS = new Set(['view', 'text', 'image', 'icon', 'input', 'button', 'switch', 'scroll', 'list', 'other']);
+const COLOR_RE = /^#[0-9a-f]{8}$/;
+const HASH_RE = /^[0-9a-f]{16}$/;
+const isColor = (v: unknown) => typeof v === 'string' && COLOR_RE.test(v);
+const isInt = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
+const TREE_FIELDS: Record<string, (v: unknown) => boolean> = {
+  id: isIdent,
+  p: (v) => isInt(v, -1, MAX_TREE_NODES - 1),
+  k: (v) => typeof v === 'string' && TREE_KINDS.has(v),
+  x: (v) => inRange(v, -100000, 100000),
+  y: (v) => inRange(v, -100000, 100000),
+  w: (v) => inRange(v, 0, 100000),
+  h: (v) => inRange(v, 0, 100000),
+  bg: isColor,
+  fg: isColor,
+  bc: isColor,
+  r: (v) => inRange(v, 0, 10000),
+  bw: (v) => inRange(v, 0, 1000),
+  fs: (v) => inRange(v, 0, 1000),
+  fw: (v) => isInt(v, 100, 900),
+  ta: (v) => v === 'l' || v === 'c' || v === 'r',
+  ln: (v) => isInt(v, 0, 10000),
+  lw: isUnit,
+  o: isUnit,
+  cw: (v) => inRange(v, 0, 1000000),
+  ch: (v) => inRange(v, 0, 1000000),
+  sx: (v) => inRange(v, -1000000, 1000000),
+  sy: (v) => inRange(v, -1000000, 1000000),
+  m: (v) => typeof v === 'boolean',
+};
+
+/** Protocol §4e: exactly one root, parents before children, known fields only. */
+export function validateTreeNodes(nodes: unknown): nodes is TreeNode[] {
+  if (!Array.isArray(nodes) || nodes.length < 1 || nodes.length > MAX_TREE_NODES) return false;
+  return nodes.every((n: unknown, i) => {
+    if (typeof n !== 'object' || n === null) return false;
+    const o = n as Record<string, unknown>;
+    for (const k of ['id', 'p', 'k', 'x', 'y', 'w', 'h']) if (o[k] === undefined) return false;
+    for (const [k, v] of Object.entries(o)) if (!TREE_FIELDS[k]?.(v)) return false;
+    return i === 0 ? o.p === -1 : (o.p as number) >= 0 && (o.p as number) < i;
+  });
+}
+
+function validateSamples(v: unknown): boolean {
+  return Array.isArray(v) && v.length >= 1 && v.length <= 50 && v.every((s: unknown) => Array.isArray(s) && s.length === 3 && s.every((n) => inRange(n, -1000000, 1000000)));
+}
+
 /** Returns null when valid, otherwise a short reason. */
 export function validateEvent(e: AnalyticsEvent): string | null {
   if (!UUID_RE.test(e.id)) return 'id';
@@ -81,7 +129,12 @@ export function validateEvent(e: AnalyticsEvent): string | null {
   if (e.props !== undefined && !validateProps(e.props)) return 'props';
   if (e.sensitive !== undefined && typeof e.sensitive !== 'boolean') return 'sensitive';
   if (e.viewport !== undefined && !validateViewport(e.viewport)) return 'viewport';
-  if (e.nodes !== undefined && !validateNodes(e.nodes)) return 'nodes';
+  if (e.nodes !== undefined && !(e.type === 'screen_tree' ? validateTreeNodes(e.nodes) : validateNodes(e.nodes))) return 'nodes';
+  if (e.tree_hash !== undefined && !(typeof e.tree_hash === 'string' && HASH_RE.test(e.tree_hash))) return 'tree_hash';
+  if (e.node !== undefined && !isIdent(e.node)) return 'node';
+  if (e.nx !== undefined && !isUnit(e.nx)) return 'nx';
+  if (e.ny !== undefined && !isUnit(e.ny)) return 'ny';
+  if (e.samples !== undefined && !validateSamples(e.samples)) return 'samples';
   if (e.method !== undefined && !['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'OTHER'].includes(e.method)) return 'method';
   if (e.host !== undefined && !(typeof e.host === 'string' && /^[a-z0-9.-]{1,253}$/.test(e.host))) return 'host';
   if (e.route !== undefined && !(typeof e.route === 'string' && /^\/[A-Za-z0-9_.:/-]{0,127}$/.test(e.route))) return 'route';
@@ -112,6 +165,14 @@ export function validateEvent(e: AnalyticsEvent): string | null {
       break;
     case 'layout_keyframe':
       if (e.screen_id === undefined || e.viewport === undefined || e.nodes === undefined) return 'layout_fields_required';
+      if (e.purpose !== 'replay') return 'purpose';
+      break;
+    case 'screen_tree':
+      if (e.screen_id === undefined || e.tree_hash === undefined || e.viewport === undefined || e.nodes === undefined) return 'tree_fields_required';
+      if (e.purpose !== 'replay') return 'purpose';
+      break;
+    case 'scroll_sample':
+      if (e.screen_id === undefined || e.node === undefined || e.samples === undefined) return 'scroll_sample_fields_required';
       if (e.purpose !== 'replay') return 'purpose';
       break;
     case 'request_summary':

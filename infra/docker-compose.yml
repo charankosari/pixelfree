@@ -11,6 +11,7 @@ name: pixelfree
 services:
   clickhouse:
     image: clickhouse/clickhouse-server:24.8
+    restart: unless-stopped
     environment:
       CLICKHOUSE_USER: pixelfree
       CLICKHOUSE_PASSWORD: pixelfree
@@ -30,6 +31,7 @@ services:
 
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: pixelfree
       POSTGRES_PASSWORD: pixelfree

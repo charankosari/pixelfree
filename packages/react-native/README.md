@@ -80,6 +80,19 @@ analytics.reset(); // on logout: new anonymous id + session
 `props` values may be strings (≤128 chars), numbers, booleans or null, with at most
 20 keys. An event that breaks these rules is dropped, not truncated.
 
+## Screen previews (automatic, needs `replay` consent)
+
+With replay consent the SDK reads each screen's own view tree and sends its layout and style:
+boxes, colours, corner radii, font sizes, number of text lines and full scroll length. The
+dashboard redraws the screen from that and places every tap and scroll on it. No wrapping is
+needed, and text, image contents, links and input values are never read.
+
+- Text inputs are always hidden. Wrap anything else you want hidden in `<PrivateView>`.
+- Nothing is captured on `sensitiveScreens`.
+- Turn it off with `screenTrees: false`.
+- Needs the new architecture on Android/iOS. Headers drawn by the platform (native stack title
+  bars) are not React views, so they do not appear.
+
 ## Wireframe replay (optional, needs `replay` consent)
 
 Wrap each screen in a `LayoutScope` and tag the components you want drawn. The SDK

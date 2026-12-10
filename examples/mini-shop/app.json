@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "Mini Shop",
+    "slug": "mini-shop",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": { "supportsTablet": true },
+    "android": { "package": "dev.pixelfree.example.minishop" },
+    "web": { "favicon": "./assets/favicon.png", "bundler": "metro", "output": "single" }
+  }
+}

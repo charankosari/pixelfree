@@ -2,8 +2,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { gzipSync } from 'fflate';
 import {
   AnalyticsCore,
+  buildTree,
+  hitTree,
   createFetchTransport,
   type AnalyticsConfig,
+  type BuiltTree,
   type Consent,
   type DeviceInfo,
   type KeyValueStorage,
@@ -11,8 +14,10 @@ import {
   type LayoutNode,
   type Props,
   type Transport,
+  type TreeHit,
 } from '@pixelfree/core';
 import { AppState, Dimensions, Platform, type GestureResponderEvent } from 'react-native';
+import { captureSource, liveBox, liveScroll } from './capture';
 import { toScreenId } from './screenId';
 
 export const SDK_NAME = 'pixelfree-react-native';
@@ -27,6 +32,11 @@ export interface ReactNativeAnalyticsConfig extends AnalyticsConfig {
    * Default true. Has no effect on gestures.
    */
   autocaptureTaps?: boolean;
+  /**
+   * With replay consent, send the layout and style of each screen (boxes, colours, font sizes;
+   * never text or pixels) so the dashboard can redraw it (protocol §4e). Default true.
+   */
+  screenTrees?: boolean;
   /** Gzip request bodies ≥ 1 KB. Default true. */
   gzip?: boolean;
   /** Overrides for tests or custom platforms. */
@@ -96,6 +106,13 @@ export class Pixelfree {
     boxes?: { id: string; x: number; y: number; w: number; h: number }[];
   } | null = null;
   readonly autocaptureTaps: boolean;
+  private readonly screenTrees: boolean;
+  private rootView: unknown = null;
+  private detachRoot: (() => void) | null = null;
+  /** Last captured tree of the current screen, with live view handles for hit-testing taps. */
+  private tree: { screen: string; hash: string; built: BuiltTree; at: number } | null = null;
+  private treeTimers = new Set<ReturnType<typeof setTimeout>>();
+  private scrollWatch: ScrollWatch | null = null;
   private readonly endpoint: string;
   private startupMs: number | null = null;
   private startupSent = false;
@@ -116,6 +133,7 @@ export class Pixelfree {
       sdk: { name: SDK_NAME, version: SDK_VERSION },
     });
     this.autocaptureTaps = config.autocaptureTaps !== false;
+    this.screenTrees = config.screenTrees !== false;
     this.endpoint = config.endpoint.replace(/\/+$/, '');
     this.ready = this.core.init();
     if ((config.networkHosts?.length ?? 0) > 0) this.unpatchXhr = patchXhr(this);
@@ -126,6 +144,8 @@ export class Pixelfree {
   setConsent(consent: Consent): void {
     this.core.setConsent(consent);
     this.requestLayoutCapture();
+    this.tree = null;
+    this.scheduleTrees(350, 1500);
     this.maybeSendStartup();
   }
 
@@ -161,7 +181,11 @@ export class Pixelfree {
     const id = toScreenId(name);
     if (!id || id === this.lastScreen) return;
     this.lastScreen = id;
+    this.endScrollWatch();
+    this.tree = null;
     this.core.screen(id, opts);
+    // Settled, then again for content that loads late. Identical trees are not sent twice.
+    this.scheduleTrees(350, 1500, 3500);
     if (this.startupMs === null) {
       // JS bundle start → first screen (Metro defines __BUNDLE_START_TIME__ in every bundle).
       const g = globalThis as { __BUNDLE_START_TIME__?: number; nativePerformanceNow?: () => number };
@@ -176,6 +200,137 @@ export class Pixelfree {
 
   // ───────────── auto-captured taps (protocol §4c) ─────────────
 
+  // ───────────── screen trees (protocol §4e) ─────────────
+
+  /** The provider's root view: everything below it is what the user sees. */
+  setRootView(view: unknown): void {
+    if (view === this.rootView) return;
+    this.detachRoot?.();
+    this.detachRoot = null;
+    this.rootView = view;
+    const el = view as { addEventListener?: unknown; removeEventListener?: unknown } | null;
+    if (Platform.OS === 'web' && typeof el?.addEventListener === 'function') {
+      const on = () => this.watchScroll();
+      // Scroll events don't bubble; capture sees them, including mouse-wheel scrolling.
+      (el as EventTarget).addEventListener('scroll', on, { capture: true, passive: true });
+      this.detachRoot = () => (el as EventTarget).removeEventListener('scroll', on, { capture: true });
+    }
+  }
+
+  private scheduleTrees(...delays: number[]): void {
+    if (!this.screenTrees) return;
+    this.cancelTrees();
+    for (const ms of delays) {
+      const t = setTimeout(() => {
+        this.treeTimers.delete(t);
+        this.captureTree();
+      }, ms);
+      this.treeTimers.add(t);
+    }
+  }
+
+  private cancelTrees(): void {
+    for (const t of this.treeTimers) clearTimeout(t);
+    this.treeTimers.clear();
+  }
+
+  /** Reads the screen now; at most one new tree per second per screen. */
+  private captureTree(): void {
+    try {
+      if (!this.screenTrees || !this.rootView || !this.core.wantsTree()) return;
+      const screen = this.core.getCurrentScreen()!;
+      if (this.tree?.screen === screen && Date.now() - this.tree.at < 1000) {
+        if (this.treeTimers.size === 0) this.scheduleTrees(1000);
+        return;
+      }
+      const { width, height } = Dimensions.get('window');
+      if (!(width > 0 && height > 0)) return;
+      const source = captureSource(this.rootView);
+      if (!source) return;
+      const built = buildTree(source, { w: width, h: height });
+      const r = this.core.screenTree(built.viewport, built.nodes);
+      if (r) this.tree = { screen, hash: r.hash, built, at: r.sent ? Date.now() : (this.tree?.at ?? 0) };
+    } catch {
+      // never interfere with the host app
+    }
+  }
+
+  /** Where a tap landed on the captured screen. */
+  private hit(pageX: number, pageY: number): TreeHit | undefined {
+    try {
+      if (!this.core.wantsTree()) return undefined;
+      // Tapped before the screen settled: read it now, while it is still showing.
+      if (this.tree?.screen !== this.core.getCurrentScreen()) this.captureTree();
+      const t = this.tree;
+      if (!t || t.screen !== this.core.getCurrentScreen()) return undefined;
+      const h = hitTree(t.built, pageX, pageY, liveBox);
+      return h ? { ...h, tree_hash: t.hash } : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Follows scroll containers from a touch (or web scroll event) until they come to rest. */
+  private watchScroll(): void {
+    if (!this.screenTrees || !this.core.wantsTree()) return;
+    if (this.tree?.screen !== this.core.getCurrentScreen()) this.captureTree();
+    const t = this.tree;
+    if (!t || t.screen !== this.core.getCurrentScreen()) return;
+    if (this.scrollWatch) {
+      this.scrollWatch.still = 0;
+      return;
+    }
+    const tracks = t.built.nodes.flatMap((n, i) => {
+      if (n.sy === undefined) return [];
+      const handle = t.built.handles[i];
+      return [{ node: n.id, handle, last: liveScroll(handle) ?? { x: 0, y: 0 }, startedAt: 0, samples: [] as [number, number, number][] }];
+    });
+    if (tracks.length === 0) return;
+    const watch: ScrollWatch = { screen: t.screen, tracks, still: 0, moved: false, timer: setInterval(() => this.pollScroll(), 100) };
+    this.scrollWatch = watch;
+  }
+
+  private pollScroll(): void {
+    const w = this.scrollWatch;
+    if (!w) return;
+    try {
+      let moving = false;
+      const now = Date.now();
+      for (const t of w.tracks) {
+        const p = liveScroll(t.handle);
+        if (!p || (Math.abs(p.x - t.last.x) < 1 && Math.abs(p.y - t.last.y) < 1)) continue;
+        moving = true;
+        if (t.samples.length === 0) {
+          t.startedAt = now - 100;
+          t.samples.push([0, t.last.y, t.last.x]);
+        }
+        t.samples.push([now - t.startedAt, p.y, p.x]);
+        t.last = p;
+        if (t.samples.length >= 50) this.flushScroll(w, t);
+      }
+      w.moved ||= moving;
+      w.still = moving ? 0 : w.still + 1;
+      if (w.still >= 5 && !this.touch) this.endScrollWatch();
+    } catch {
+      this.endScrollWatch();
+    }
+  }
+
+  private flushScroll(w: ScrollWatch, t: ScrollWatch['tracks'][number]): void {
+    if (t.samples.length > 0) this.core.scrollSample(w.screen, t.node, t.startedAt, t.samples);
+    t.samples = [];
+  }
+
+  private endScrollWatch(): void {
+    const w = this.scrollWatch;
+    if (!w) return;
+    this.scrollWatch = null;
+    clearInterval(w.timer);
+    for (const t of w.tracks) this.flushScroll(w, t);
+    // Scrolling can lay out new rows.
+    if (w.moved && this.core.getCurrentScreen() === w.screen) this.scheduleTrees(300);
+  }
+
   /** Called by tracked components on press-in so the root observer doesn't double count. */
   markExplicitPress(): void {
     this.lastExplicitPressIn = Date.now();
@@ -183,6 +338,7 @@ export class Pixelfree {
 
   /** Root touch start (plain touch event, never claims the responder). */
   onRootTouchStart(pageX: number, pageY: number, touchCount: number): void {
+    this.watchScroll();
     if (!this.autocaptureTaps || touchCount !== 1 || !this.core.getConsent().analytics) {
       this.touch = null;
       return;
@@ -205,6 +361,7 @@ export class Pixelfree {
     const t = this.touch;
     this.touch = null;
     if (!t) return;
+    this.scheduleTrees(450, 1600); // the tap may change the screen
     if (Date.now() - t.t > 600 || Math.hypot(pageX - t.x, pageY - t.y) > 10) return; // drag or long press
     if (this.lastExplicitPressIn >= t.t - 50) return; // a TrackedPressable owns this tap
     if (this.core.getCurrentScreen() !== t.screen) return;
@@ -222,7 +379,7 @@ export class Pixelfree {
     const nx = Math.min(1, Math.max(0, pageX / width));
     const ny = Math.min(1, Math.max(0, pageY / height));
     if (!target) target = `auto:c${Math.min(7, Math.floor(nx * 8))}r${Math.min(15, Math.floor(ny * 16))}`;
-    this.core.tap(target, { x: nx, y: ny });
+    this.core.tap(target, { x: nx, y: ny, ...this.hit(pageX, pageY) });
   }
 
   onRootTouchCancel(): void {
@@ -313,7 +470,9 @@ export class Pixelfree {
     this.core.tap(targetId, {
       x: width > 0 ? clamp(ne.pageX / width) : 0,
       y: height > 0 ? clamp(ne.pageY / height) : 0,
+      ...this.hit(ne.pageX, ne.pageY),
     });
+    this.scheduleTrees(450, 1600); // covers mouse clicks, which have no touch events
   }
 
   scroll(targetId: string, maxOffsetY: number, durationMs: number): void {
@@ -335,13 +494,21 @@ export class Pixelfree {
   /** New anonymous identity + session (call on logout). */
   reset(): void {
     this.lastScreen = null;
+    this.endScrollWatch();
+    this.tree = null;
     this.core.reset();
+    this.scheduleTrees(350);
   }
 
   /** Removes listeners and stops timers. */
   destroy(): void {
     this.unpatchXhr?.();
     this.unpatchXhr = null;
+    this.cancelTrees();
+    if (this.scrollWatch) clearInterval(this.scrollWatch.timer);
+    this.scrollWatch = null;
+    this.detachRoot?.();
+    this.detachRoot = null;
     this.appStateSub?.remove();
     this.appStateSub = null;
     const eu = getErrorUtils();
@@ -355,7 +522,10 @@ export class Pixelfree {
     let last: string | null | undefined = AppState.currentState;
     this.appStateSub = AppState.addEventListener('change', (next) => {
       // iOS passes through "inactive" (control centre, app switcher); only real transitions count.
-      if (next === 'background' && last !== 'background') this.core.onBackground();
+      if (next === 'background' && last !== 'background') {
+        this.endScrollWatch();
+        this.core.onBackground();
+      }
       if (next === 'active' && last === 'background') this.core.onForeground();
       if (next !== 'inactive') last = next;
     });
@@ -376,6 +546,15 @@ export class Pixelfree {
       prev?.(error, isFatal);
     });
   }
+}
+
+interface ScrollWatch {
+  screen: string;
+  tracks: { node: string; handle: unknown; last: { x: number; y: number }; startedAt: number; samples: [number, number, number][] }[];
+  /** Consecutive polls without movement. */
+  still: number;
+  moved: boolean;
+  timer: ReturnType<typeof setInterval>;
 }
 
 interface XhrLike {

@@ -24,6 +24,8 @@ export type EventType =
   | 'custom'
   | 'error_summary'
   | 'layout_keyframe'
+  | 'screen_tree'
+  | 'scroll_sample'
   | 'request_summary'
   | 'startup_summary'
   | 'frame_summary';
@@ -38,6 +40,43 @@ export interface LayoutNode {
   y: number;
   w: number;
   h: number;
+}
+
+export type TreeKind = 'view' | 'text' | 'image' | 'icon' | 'input' | 'button' | 'switch' | 'scroll' | 'list' | 'other';
+
+/** One node of a {@link AnalyticsEvent} `screen_tree` (protocol §4e). Never contains text. */
+export interface TreeNode {
+  id: string;
+  p: number;
+  k: TreeKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  bg?: string;
+  fg?: string;
+  bc?: string;
+  r?: number;
+  bw?: number;
+  fs?: number;
+  fw?: number;
+  ta?: 'l' | 'c' | 'r';
+  ln?: number;
+  lw?: number;
+  o?: number;
+  cw?: number;
+  ch?: number;
+  sx?: number;
+  sy?: number;
+  m?: boolean;
+}
+
+/** Where a tap landed on the current screen tree. */
+export interface TreeHit {
+  node: string;
+  nx: number;
+  ny: number;
+  tree_hash: string;
 }
 
 export interface Viewport {
@@ -70,7 +109,12 @@ export interface AnalyticsEvent {
   error_type?: string;
   handled?: boolean;
   viewport?: Viewport;
-  nodes?: LayoutNode[];
+  nodes?: LayoutNode[] | TreeNode[];
+  tree_hash?: string;
+  node?: string;
+  nx?: number;
+  ny?: number;
+  samples?: [number, number, number][];
   method?: string;
   host?: string;
   route?: string;

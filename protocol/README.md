@@ -180,8 +180,9 @@ Client rules (all SDKs, verified by conformance):
 1. Only with `analytics` **and** `replay` consent; never on sensitive screens (§6).
 2. Captured after the screen settles (≥ 300 ms without layout change), after a scroll ends
    if new content was laid out, and at most once per second per screen.
-3. `tree_hash` = FNV-1a 64 (16 hex) of the canonical JSON of `viewport` + `nodes` **with
-   `sx`/`sy` removed**. A tree whose hash equals the last one sent for the same screen in the
+3. `tree_hash` = FNV-1a 64 (16 hex) of the canonical JSON `{"viewport":{"w","h"},"nodes":[…]}`
+   **with `sx`/`sy` removed**: no spaces, node keys in the order `id p k x y w h bg fg bc r bw fs
+   fw ta ln lw o cw ch m` (absent keys omitted), whole numbers without a decimal point. A tree whose hash equals the last one sent for the same screen in the
    same session is skipped.
 4. Invisible nodes (alpha 0, zero size, fully clipped, `GONE`/`Offstage`) are skipped; nodes
    that add nothing visual (no style, one child, same frame) may be collapsed into their child.
@@ -194,8 +195,10 @@ node in the current tree containing the point), `nx`/`ny` (position inside that 
 and `tree_hash`. The dashboard places every tap exactly on its node in the full-length
 screen, whatever the scroll position or device size.
 
+Scenarios for this section are in `fixtures/conformance/scenarios.v1_1.json`.
+
 **`scroll_sample`** records the offset of one scroll container (`node`) for replay:
-`samples` = `[dt_ms_since_event_ts, y, x]` triples, at most 10 per second while scrolling,
+`samples` = `[dt_ms_since_event_ts, y, x]` triples (the event's `ts` is when the movement began), at most 10 per second while scrolling,
 flushed when scrolling stops or 50 samples accumulate.
 
 The server stores each distinct `(screen_id, tree_hash)` once; events refer to it by hash.

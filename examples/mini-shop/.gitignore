@@ -1,0 +1,10 @@
+node_modules/
+.expo/
+dist/
+expo-env.d.ts
+.env*.local
+/ios
+/android
+*.tsbuildinfo
+# local database, tunnel binary, logs, run screenshots
+.local/
