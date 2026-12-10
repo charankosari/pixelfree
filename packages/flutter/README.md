@@ -3,7 +3,8 @@
 Privacy-first, **screenshot-free** mobile analytics for Flutter. Implements
 [protocol v1](../../protocol/README.md) and the [consent model](../../protocol/consent.md).
 
-- No screen capture, no view-hierarchy dumps, **no text-input capture**.
+- No screen capture and no text. With replay consent the *layout and style* of
+  screens is sent (see *Screen previews*), never characters or pixels.
 - Nothing is captured, stored or sent until your app calls `setConsent`.
 - Three independent purposes: `analytics`, `diagnostics`, `replay`.
 
@@ -52,12 +53,13 @@ class ShopApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
         navigatorObservers: [PixelfreeNavigatorObserver()],
-        // Auto-captures taps app-wide (see "Taps").
-        builder: (context, child) => PixelfreeTapObserver(child: child!),
         routes: {/* ... */},
       );
 }
 ```
+
+That is the whole integration: taps, scrolling and screen previews need no
+wrapper widgets.
 
 `setup` loads a previously stored consent decision. If the user already
 granted analytics on an earlier launch, a session starts immediately.
@@ -114,10 +116,11 @@ Or report screens manually: `Pixelfree.screen('product', layoutId: 'product_v2')
 
 ### Auto-captured taps
 
-Wrap the app root once in `PixelfreeTapObserver` (as in *Setup*) and completed
-taps are recorded everywhere, with no per-button wrapper. It is a raw
-`Listener` with `HitTestBehavior.translucent`, so it never enters the gesture
-arena and never changes how your widgets react.
+Completed taps are recorded everywhere after `setup`, with nothing to wrap. The
+SDK listens to the engine's pointer data and passes it on unchanged, so it never
+enters the gesture arena and never changes how your widgets react.
+(`PixelfreeTapObserver` is optional: use it for a second core, or with
+`enabled: false` to leave taps out in one part of the app.)
 
 The `target_id` of an auto-captured tap is resolved without ever looking at
 text, semantics labels or widget names (protocol §4c):
@@ -131,8 +134,7 @@ A movement > 10 logical px, a press longer than 600 ms or a second finger
 means "not a tap". Taps on an `AnalyticsTap` are recorded once, by the
 `AnalyticsTap`. Nothing is measured or sent without analytics consent; sensitive
 screens drop taps; coordinates are attached only with replay consent. Opt out
-with `Pixelfree.setup(config, autocaptureTaps: false)` (or
-`PixelfreeTapObserver(enabled: false, ...)`).
+with `Pixelfree.setup(config, autocaptureTaps: false)`.
 
 ### Explicit taps
 
@@ -161,9 +163,29 @@ AnalyticsScrollTracker(
 Each vertical scroll gesture (drag + fling) becomes one `scroll_summary` with
 the deepest offset reached and the gesture duration.
 
-## Wireframe replay
+## Screen previews
 
-Replay in pixelfree is **semantic**: instead of screenshots, the SDK sends
+With `analytics` **and** `replay` consent, the SDK sends how each screen is
+*built* (`screen_tree`, protocol §4e), so the dashboard can redraw it at full
+length and place taps and scrolling on it. Nothing needs to be wrapped.
+
+- **Sent:** boxes, colours, corner radii, borders, font size and weight, number
+  of text lines, where images, icons, inputs, buttons and scroll areas are.
+- **Never sent:** text, labels, semantics, image contents or URLs, pixels.
+  Text inputs are always a hatched block.
+- Hide any part yourself: `PixelfreePrivate(child: BalanceCard())`.
+- Nothing is read on `sensitiveScreens` or without replay consent.
+- A screen is read after it settles, after taps and after scrolling, at most
+  once per second, and sent only when it looks different.
+- Lazy lists only build visible rows: rows a user scrolled past are kept in the
+  picture, rows nobody reached stay empty.
+- `CustomPaint` drawings are shown as a plain box.
+
+Turn it off with `Pixelfree.setup(config, screenTrees: false)`.
+
+## Wireframe replay (registered components)
+
+The older, opt-in form sends only components you register, as
 `layout_keyframe` events — the window rectangles of components *you* register,
 so the dashboard can draw a wireframe and light up taps on it.
 
@@ -201,7 +223,7 @@ Privacy guarantees:
 
 - Only the id, kind and normalized rectangle (`x, y, w, h` ÷ the view's logical
   size, 4 decimals) of explicitly registered widgets — never text, labels,
-  images, pixels, or unregistered widgets. There is no tree walk.
+  images, pixels, or unregistered widgets.
 - Requires **both** `analytics` and `replay` consent; nothing is measured
   otherwise. Never captured on `sensitiveScreens` or when no screen is known.
 - Revoking `replay` purges queued keyframes (also after a restart).
@@ -310,7 +332,7 @@ Warm starts are not reported yet.
 | Session id, sequence numbers, timestamps | Text field contents, keystrokes, semantics labels |
 | Screen ids you define, `prev_screen_id`, layout id | Advertising IDs, device IDs, IP-derived identifiers in the SDK |
 | Tap target ids; x/y **only with replay consent** | Device model, exact OS build |
-| Rectangles of registered layout nodes **only with replay consent** | Text, labels or pixels of any widget |
+| Layout and style of screens (boxes, colours, font sizes) **only with replay consent** | Text, labels or pixels of any widget |
 | Scroll depth + duration | Error messages, stack traces |
 | Custom event names + validated props | Anything before consent |
 | Error *type* names, handled flag | URLs with parameters (screen ids must be stable names) |

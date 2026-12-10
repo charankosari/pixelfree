@@ -15,8 +15,8 @@ const String _absent = r'$absent';
 const String _sessionKey = r'$session';
 const String _anonKey = r'$anon';
 
-File _findScenarios() {
-  const rel = 'protocol/fixtures/conformance/scenarios.v1.json';
+File _findScenarios(String name) {
+  final rel = 'protocol/fixtures/conformance/$name';
   // `flutter test` / `dart test` run with the package root as cwd.
   final candidates = <String>[
     '../../$rel',
@@ -72,7 +72,31 @@ Future<void> _runStep(Map<String, dynamic> step, Harness h) async {
           layoutId: step['layout_id'] as String?);
     case 'tap':
       core.tap(step['target_id'] as String,
-          x: _toDouble(step['x']), y: _toDouble(step['y']));
+          x: _toDouble(step['x']),
+          y: _toDouble(step['y']),
+          hit: step['node'] == null
+              ? null
+              : TreeHit(
+                  node: step['node'] as String,
+                  nx: _toDouble(step['nx'])!,
+                  ny: _toDouble(step['ny'])!,
+                  treeHash: step['tree_hash'] as String,
+                ));
+    case 'tree':
+      core.screenTree(
+          (step['viewport'] as Map<String, dynamic>).cast<String, Object?>(),
+          <Map<String, Object?>>[
+            for (final n in step['nodes'] as List<dynamic>)
+              (n as Map<String, dynamic>).cast<String, Object?>(),
+          ]);
+    case 'scroll_sample':
+      core.scrollSample(step['screen_id'] as String, step['node'] as String,
+          (step['started_at'] as num).toInt(), <List<double>>[
+        for (final s in step['samples'] as List<dynamic>)
+          <double>[
+            for (final v in s as List<dynamic>) (v as num).toDouble(),
+          ],
+      ]);
     case 'scroll':
       core.scroll(step['target_id'] as String,
           maxOffsetY: (step['max_offset_y'] as num).toDouble(),
@@ -280,8 +304,10 @@ Future<void> runScenario(Map<String, dynamic> scenario) async {
 }
 
 void main() {
-  final scenarios =
-      jsonDecode(_findScenarios().readAsStringSync()) as List<dynamic>;
+  final scenarios = <dynamic>[
+    for (final f in const ['scenarios.v1.json', 'scenarios.v1_1.json'])
+      ...jsonDecode(_findScenarios(f).readAsStringSync()) as List<dynamic>,
+  ];
 
   group('conformance v1', () {
     for (final s in scenarios) {

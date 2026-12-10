@@ -43,6 +43,7 @@ public object Pixelfree {
     ) {
         val registry = ViewRegistry()
         val layout: LayoutCapturer? = if (options.layoutKeyframes) LayoutCapturer(core, registry, config.sensitiveScreens) else null
+        val trees: TreeCapturer? = if (options.screenTrees) TreeCapturer(core, registry) else null
         val frames: FrameTracker? = if (options.frameMetrics && Build.VERSION.SDK_INT >= 24) FrameTracker(core) else null
 
         // Startup (guarded by `this`).
@@ -53,6 +54,9 @@ public object Pixelfree {
         var coreReady = false
 
         @Volatile var lastExplicitTap = Long.MIN_VALUE / 2
+
+        /** The gesture being handled, so an explicit tap() from its click listener gets its position. */
+        @Volatile var lastGesture: AutoTapObserver.Gesture? = null
     }
 
     // ───────────────────────── setup ─────────────────────────
@@ -79,6 +83,7 @@ public object Pixelfree {
             )
             val s = State(application, core, cfg, options)
             state = s
+            if (options.screenTrees) ComposeSupport.prepare()
             application.registerActivityLifecycleCallbacks(Lifecycle(s))
             if (options.captureCrashes) installCrashHandler(s)
             Thread({
@@ -102,7 +107,10 @@ public object Pixelfree {
     public fun setConsent(consent: Consent?) {
         val s = state ?: return
         s.core.setConsent(consent)
-        main.post { s.layout?.schedule() }
+        main.post {
+            s.layout?.schedule()
+            s.trees?.onScreen()
+        }
     }
 
     @JvmStatic
@@ -129,7 +137,10 @@ public object Pixelfree {
         if (screenId != s.core.currentScreen) s.frames?.endVisit()
         s.core.screen(screenId, layoutId)
         onScreenShown(s)
-        runOnMain { s.layout?.schedule() }
+        runOnMain {
+            s.layout?.schedule()
+            s.trees?.onScreen()
+        }
     }
 
     @JvmStatic public fun getCurrentScreen(): String? = state?.core?.currentScreen
@@ -139,8 +150,10 @@ public object Pixelfree {
     @JvmOverloads
     public fun tap(targetId: String?, x: Double? = null, y: Double? = null) {
         val s = state ?: return
-        s.lastExplicitTap = SystemClock.uptimeMillis()
-        s.core.tap(targetId, x, y)
+        val now = SystemClock.uptimeMillis()
+        s.lastExplicitTap = now
+        val g = s.lastGesture?.takeIf { x == null && y == null && now - it.time <= AutoTapRules.EXPLICIT_DEDUPE_MS }
+        s.core.tap(targetId, x ?: g?.nx, y ?: g?.ny, g?.hit)
     }
 
     @JvmStatic
@@ -188,6 +201,14 @@ public object Pixelfree {
             s.registry.register(view, id, kind ?: LayoutKind.OTHER)
             s.layout?.schedule()
         }
+    }
+
+    /** Never look inside this view: screen previews show a hatched block. Text inputs always are. */
+    @JvmStatic
+    public fun hideView(view: View?) {
+        if (view == null) return
+        val s = state ?: return
+        runOnMain { s.registry.hide(view) }
     }
 
     @JvmStatic
@@ -298,10 +319,12 @@ public object Pixelfree {
                 onScreenShown(s)
             }
             s.layout?.attach(activity)
+            s.trees?.attach(activity)
         }
 
         override fun onActivityPaused(activity: Activity) {
             s.layout?.detach()
+            s.trees?.detach()
             s.frames?.endVisit()
             s.frames?.detach()
         }
@@ -320,14 +343,15 @@ public object Pixelfree {
         override fun onActivityDestroyed(activity: Activity) {}
 
         private fun installTouchObserver(activity: Activity) {
-            if (!s.options.autoTaps) return
+            if (!s.options.autoTaps && s.trees == null) return
             try {
                 val window = activity.window ?: return
                 val current = window.callback ?: return
                 if (current is TouchObservingCallback) return
-                val observer = AutoTapObserver(window, s.registry) { id, nx, ny, upTime ->
+                val observer = AutoTapObserver(window, s.registry, s.trees, onGesture = { s.lastGesture = it }) { g ->
                     // An explicit Pixelfree.tap() for the same gesture wins (protocol §4c).
-                    if (Math.abs(upTime - s.lastExplicitTap) > AutoTapRules.EXPLICIT_DEDUPE_MS) s.core.tap(id, nx, ny)
+                    if (s.options.autoTaps && Math.abs(g.time - s.lastExplicitTap) > AutoTapRules.EXPLICIT_DEDUPE_MS) s.core.tap(g.id, g.nx, g.ny, g.hit)
+                    s.trees?.schedule(TreeCapturer.AFTER_TAP_MS) // the tap may change the screen
                 }
                 window.callback = TouchObservingCallback(current, observer)
             } catch (_: Exception) {

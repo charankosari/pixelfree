@@ -13,6 +13,7 @@ import android.view.ViewTreeObserver
 import android.view.Window
 import dev.pixelfree.core.LayoutNode
 import dev.pixelfree.core.PixelfreeCore
+import dev.pixelfree.core.TreeHit
 import dev.pixelfree.core.Viewport
 import java.lang.ref.WeakReference
 
@@ -22,12 +23,27 @@ internal class ViewRegistry {
 
     private val entries = ArrayList<Entry>()
 
+    class Info(val id: String, val kind: String)
+
+    private val infos = java.util.WeakHashMap<View, Info>()
+    private val hidden = java.util.WeakHashMap<View, Boolean>()
+
+    fun info(view: View): Info? = infos[view]
+
+    fun hide(view: View) {
+        hidden[view] = true
+    }
+
+    fun isHidden(view: View): Boolean = hidden.containsKey(view)
+
     fun register(view: View, id: String, kind: String) {
+        infos[view] = Info(id, kind)
         entries.removeAll { it.ref.get().let { v -> v == null || v === view } }
         entries.add(Entry(WeakReference(view), id, kind))
     }
 
     fun unregister(view: View) {
+        infos.remove(view)
         entries.removeAll { it.ref.get().let { v -> v == null || v === view } }
     }
 
@@ -74,7 +90,9 @@ internal class LayoutCapturer(
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var activity: WeakReference<Activity>? = null
-    private var observer: ViewTreeObserver? = null
+
+    /** The view, not its observer: that one is replaced when the window is attached. */
+    private var observed: WeakReference<View>? = null
     private val capture = Runnable { captureNow() }
     private val layoutListener = ViewTreeObserver.OnGlobalLayoutListener { schedule() }
     private val scrollListener = ViewTreeObserver.OnScrollChangedListener { schedule() }
@@ -82,20 +100,20 @@ internal class LayoutCapturer(
     fun attach(a: Activity) {
         detach()
         activity = WeakReference(a)
-        val vto = a.window?.decorView?.viewTreeObserver ?: return
-        vto.addOnGlobalLayoutListener(layoutListener)
-        vto.addOnScrollChangedListener(scrollListener)
-        observer = vto
+        val decor = a.window?.decorView ?: return
+        decor.viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
+        decor.viewTreeObserver.addOnScrollChangedListener(scrollListener)
+        observed = WeakReference(decor)
         schedule()
     }
 
     fun detach() {
         handler.removeCallbacks(capture)
-        observer?.takeIf { it.isAlive }?.let {
+        observed?.get()?.viewTreeObserver?.let {
             it.removeOnGlobalLayoutListener(layoutListener)
             it.removeOnScrollChangedListener(scrollListener)
         }
-        observer = null
+        observed = null
         activity = null
     }
 
@@ -141,15 +159,21 @@ internal class LayoutCapturer(
 internal class AutoTapObserver(
     private val window: Window,
     private val registry: ViewRegistry,
-    private val sink: (targetId: String, nx: Double, ny: Double, upTimeMs: Long) -> Unit,
+    private val trees: TreeCapturer?,
+    private val onGesture: (Gesture) -> Unit,
+    private val sink: (Gesture) -> Unit,
 ) : TouchObservingCallback.Observer {
     private val density = window.context.resources.displayMetrics.density
     private val tracker = TapTracker(AutoTapRules.MAX_MOVE_DP * density)
     private val handler = Handler(Looper.getMainLooper())
 
-    private class PendingTap(val id: String, val nx: Double, val ny: Double, val time: Long)
+    class Gesture(val id: String, val nx: Double, val ny: Double, val hit: TreeHit?, val time: Long)
 
     override fun beforeDispatch(event: MotionEvent): Any? {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> trees?.onTouch(true)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> trees?.onTouch(false)
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> tracker.onDown(event.x, event.y, event.eventTime)
             MotionEvent.ACTION_POINTER_DOWN -> tracker.onPointerDown()
@@ -165,22 +189,28 @@ internal class AutoTapObserver(
      * the tapped view (dismissing a banner, swapping content), and the tap belongs to what the
      * user actually saw under their finger.
      */
-    private fun resolve(event: MotionEvent): PendingTap? {
+    private fun resolve(event: MotionEvent): Gesture? {
         val decor = window.peekDecorView() ?: return null
         val w = decor.width.toDouble()
         val h = decor.height.toDouble()
         if (w <= 0 || h <= 0) return null
         val boxes = registry.boxes(decor, visibleOnly = true).map { it.first }
         val id = AutoTapRules.resolveTarget(boxes, event.x.toDouble(), event.y.toDouble(), w, h)
-        return PendingTap(id, AutoTapRules.clampUnit(event.x / w), AutoTapRules.clampUnit(event.y / h), event.eventTime)
+        return Gesture(
+            id,
+            AutoTapRules.clampUnit(event.x / w),
+            AutoTapRules.clampUnit(event.y / h),
+            trees?.hit(event.x, event.y),
+            event.eventTime,
+        ).also(onGesture)
     }
 
     override fun afterDispatch(token: Any) {
-        val t = token as PendingTap
+        val t = token as Gesture
         // Emitted after dispatch so an explicit Pixelfree.tap() from a click listener runs first.
         handler.post {
             try {
-                sink(t.id, t.nx, t.ny, t.time)
+                sink(t)
             } catch (_: Exception) {
             }
         }

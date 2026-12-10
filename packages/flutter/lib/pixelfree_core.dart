@@ -14,9 +14,25 @@ export 'src/core/layout.dart'
     show LayoutNode, kLayoutNodeKinds, kMaxLayoutNodes, roundTo;
 export 'src/core/network.dart'
     show hostOf, hostAllowed, templateRoute, normalizeMethod, kHttpMethods;
+export 'src/core/tree.dart'
+    show
+        BuiltTree,
+        RowMemory,
+        ScrollInfo,
+        SourceNode,
+        TreeBox,
+        TreeHit,
+        TreeResult,
+        buildTree,
+        fnv1a32,
+        fnv1a64,
+        kMaxTreeNodes,
+        kTreeKinds,
+        treeHash;
 export 'src/core/validator.dart'
     show
         validateEvent,
+        validateTreeNodes,
         validateProps,
         validateViewport,
         validateLayoutNode,

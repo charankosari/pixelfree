@@ -15,6 +15,7 @@ export 'src/flutter/layout_scope.dart'
     show PixelfreeLayoutScope, PixelfreeNode, kLayoutCaptureDebounce;
 export 'src/flutter/navigator_observer.dart'
     show PixelfreeNavigatorObserver, ScreenNameExtractor;
+export 'src/flutter/render_tree_reader.dart' show PixelfreePrivate;
 export 'src/flutter/scroll_tracker.dart' show AnalyticsScrollTracker;
 export 'src/flutter/performance.dart'
     show kSlowFrameThreshold, kFrozenFrameThreshold;

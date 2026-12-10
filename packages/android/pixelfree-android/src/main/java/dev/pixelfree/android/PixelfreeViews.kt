@@ -15,6 +15,12 @@ public fun <T : View> T.pixelfreeTrack(id: String, kind: String = LayoutKind.OTH
     return this
 }
 
+/** Hides this view and everything in it from screen previews (drawn as a hatched block). */
+public fun <T : View> T.pixelfreePrivate(): T {
+    Pixelfree.hideView(this)
+    return this
+}
+
 /** Removes this view from the registry. */
 public fun View.pixelfreeUntrack() {
     Pixelfree.untrackView(this)

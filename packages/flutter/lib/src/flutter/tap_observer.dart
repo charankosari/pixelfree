@@ -1,5 +1,6 @@
 import 'dart:collection';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
@@ -38,8 +39,10 @@ class _Down {
   final List<({String id, Rect rect})> boxes;
 }
 
-/// Auto-captures completed taps anywhere below it (protocol §4c), so you
-/// don't have to wrap every button in an `AnalyticsTap`.
+/// Auto-captures completed taps anywhere below it (protocol §4c).
+///
+/// **Optional**: `Pixelfree.setup` already captures taps in the whole app.
+/// Use it for an extra [core], or to turn taps off in a part of the app.
 ///
 /// Place it once at the app root, e.g.
 ///
@@ -91,9 +94,106 @@ class PixelfreeTapObserver extends StatefulWidget {
   State<PixelfreeTapObserver> createState() => _PixelfreeTapObserverState();
 }
 
-class _PixelfreeTapObserverState extends State<PixelfreeTapObserver> {
+/// Recognizes completed taps and resolves their target (protocol §4c).
+/// Shared by [PixelfreeTapObserver] and the engine hook of
+/// `Pixelfree.setup`. Package-internal.
+class TapTracker {
+  TapTracker(this._core, this._viewSize);
+
+  final AnalyticsCore? Function() _core;
+  final Size? Function() _viewSize;
   final Set<int> _active = <int>{};
   final Map<int, _Down> _downs = <int, _Down>{};
+
+  void down(int pointer, Offset position, Duration timeStamp, int buttons) {
+    _active.add(pointer);
+    if (_active.length > 1) {
+      // Multi-touch (pinch, two-finger scroll) is never a tap.
+      _downs.clear();
+      return;
+    }
+    if ((buttons & kPrimaryButton) == 0) return;
+    final core = _core();
+    if (core == null || !core.consent.analytics) return;
+    final screen = core.currentScreen;
+    if (screen == null) return;
+    _downs[pointer] = _Down(position, timeStamp, screen,
+        PixelfreeLayoutScopeState.nodeRectsForScreen(screen));
+  }
+
+  void cancel(int pointer) {
+    _active.remove(pointer);
+    _downs.remove(pointer);
+  }
+
+  /// [skip]: this gesture was already recorded by someone else.
+  void up(int pointer, Offset p, Duration timeStamp, {required bool skip}) {
+    _active.remove(pointer);
+    final down = _downs.remove(pointer);
+    if (down == null || skip) return;
+    if ((p - down.position).distance > kAutoTapMaxMovement) return;
+    if (timeStamp - down.timeStamp > kAutoTapMaxDuration) return;
+    final core = _core();
+    if (core == null || core.currentScreen != down.screen) return;
+    final size = _viewSize();
+    if (size == null || size.width <= 0 || size.height <= 0) return;
+
+    String? target;
+    var bestArea = double.infinity;
+    for (final b in down.boxes) {
+      final r = b.rect;
+      final area = r.width * r.height;
+      if (p.dx >= r.left &&
+          p.dx <= r.right &&
+          p.dy >= r.top &&
+          p.dy <= r.bottom &&
+          area < bestArea) {
+        target = b.id;
+        bestArea = area;
+      }
+    }
+    final nx = _unit(p.dx / size.width);
+    final ny = _unit(p.dy / size.height);
+    core.tap(target ?? gridTargetId(nx, ny),
+        x: nx, y: ny, hit: Pixelfree.hitFor(core, p));
+  }
+
+  static double _unit(double v) => math.min(1.0, math.max(0.0, v));
+}
+
+/// Pointers below a mounted [PixelfreeTapObserver]: the engine hook leaves
+/// them to it (also when it is disabled).
+final Set<int> _observedPointers = <int>{};
+
+/// The engine hook: auto-captures taps without any widget.
+class EngineTaps {
+  EngineTaps(AnalyticsCore core, Size? Function() viewSize)
+      : _tracker =
+            TapTracker(() => Pixelfree.autocaptureTaps ? core : null, viewSize);
+
+  final TapTracker _tracker;
+
+  void handle(ui.PointerData d, Offset position, int pointer) {
+    switch (d.change) {
+      case ui.PointerChange.down:
+        _tracker.down(pointer, position, d.timeStamp,
+            d.buttons == 0 ? kPrimaryButton : d.buttons);
+      case ui.PointerChange.up:
+        // Runs before the widgets see the release, so the screen is still
+        // the one that was tapped. An explicit tap claimed it on press.
+        _tracker.up(pointer, position, d.timeStamp,
+            skip: _observedPointers.remove(pointer) ||
+                _explicitPointers.contains(pointer));
+      case ui.PointerChange.cancel:
+        _observedPointers.remove(pointer);
+        _tracker.cancel(pointer);
+      default:
+    }
+  }
+}
+
+class _PixelfreeTapObserverState extends State<PixelfreeTapObserver> {
+  late final TapTracker _tracker = TapTracker(() => _core, _viewSize);
 
   AnalyticsCore? get _core {
     if (!widget.enabled) return null;
@@ -102,73 +202,38 @@ class _PixelfreeTapObserverState extends State<PixelfreeTapObserver> {
     return Pixelfree.autocaptureTaps ? Pixelfree.core : null;
   }
 
-  void _onDown(PointerDownEvent e) {
-    try {
-      _active.add(e.pointer);
-      if (_active.length > 1) {
-        // Multi-touch (pinch, two-finger scroll) is never a tap.
-        _downs.clear();
-        return;
-      }
-      if ((e.buttons & kPrimaryButton) == 0) return;
-      final core = _core;
-      if (core == null || !core.consent.analytics) return;
-      final screen = core.currentScreen;
-      if (screen == null) return;
-      _downs[e.pointer] = _Down(e.position, e.timeStamp, screen,
-          PixelfreeLayoutScopeState.nodeRectsForScreen(screen));
-    } catch (_) {
-      // Never break the host app's input handling.
-    }
+  Size? _viewSize() {
+    final view = mounted ? View.maybeOf(context) : null;
+    if (view == null || view.devicePixelRatio <= 0) return null;
+    return view.physicalSize / view.devicePixelRatio;
   }
 
-  void _onUp(PointerUpEvent e) {
+  // Never break the host app's input handling.
+  void _safely(void Function() body) {
     try {
-      _active.remove(e.pointer);
-      final down = _downs.remove(e.pointer);
-      final explicit = _explicitPointers.remove(e.pointer);
-      if (down == null || explicit) return;
-      if ((e.position - down.position).distance > kAutoTapMaxMovement) return;
-      if (e.timeStamp - down.timeStamp > kAutoTapMaxDuration) return;
-      final core = _core;
-      if (core == null || core.currentScreen != down.screen) return;
+      body();
+    } catch (_) {}
+  }
 
-      final view = View.maybeOf(context);
-      if (view == null || view.devicePixelRatio <= 0) return;
-      final size = view.physicalSize / view.devicePixelRatio;
-      if (size.width <= 0 || size.height <= 0) return;
-
-      final p = e.position;
-      String? target;
-      var bestArea = double.infinity;
-      for (final b in down.boxes) {
-        final r = b.rect;
-        final area = r.width * r.height;
-        if (p.dx >= r.left &&
-            p.dx <= r.right &&
-            p.dy >= r.top &&
-            p.dy <= r.bottom &&
-            area < bestArea) {
-          target = b.id;
-          bestArea = area;
+  void _onDown(PointerDownEvent e) => _safely(() {
+        _observedPointers.add(e.pointer);
+        if (_observedPointers.length > _kMaxExplicitPointers) {
+          _observedPointers.remove(_observedPointers.first);
         }
-      }
-      final nx = _unit(p.dx / size.width);
-      final ny = _unit(p.dy / size.height);
-      target ??= gridTargetId(nx, ny);
-      core.tap(target, x: nx, y: ny);
-    } catch (_) {
-      // Never break the host app's input handling.
-    }
-  }
+        _tracker.down(e.pointer, e.position, e.timeStamp, e.buttons);
+      });
 
-  void _onCancel(PointerCancelEvent e) {
-    _active.remove(e.pointer);
-    _downs.remove(e.pointer);
-    _explicitPointers.remove(e.pointer);
-  }
+  void _onUp(PointerUpEvent e) => _safely(() {
+        _observedPointers.remove(e.pointer);
+        _tracker.up(e.pointer, e.position, e.timeStamp,
+            skip: _explicitPointers.remove(e.pointer));
+      });
 
-  static double _unit(double v) => math.min(1.0, math.max(0.0, v));
+  void _onCancel(PointerCancelEvent e) => _safely(() {
+        _observedPointers.remove(e.pointer);
+        _explicitPointers.remove(e.pointer);
+        _tracker.cancel(e.pointer);
+      });
 
   @override
   Widget build(BuildContext context) => Listener(

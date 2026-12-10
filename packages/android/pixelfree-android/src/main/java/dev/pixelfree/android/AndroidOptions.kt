@@ -11,6 +11,12 @@ public class AndroidOptions private constructor(b: Builder) {
     /** Capture layout keyframes of registered views (protocol §4b). Default on (still needs replay consent). */
     public val layoutKeyframes: Boolean = b.layoutKeyframes
 
+    /**
+     * Send the layout and style of each screen (protocol §4e: boxes, colours, font sizes; never
+     * text or pixels) so the dashboard can redraw it. Default on (still needs replay consent).
+     */
+    public val screenTrees: Boolean = b.screenTrees
+
     /** Report uncaught exceptions as unhandled `error_summary` (type name only). Default on. */
     public val captureCrashes: Boolean = b.captureCrashes
 
@@ -27,6 +33,7 @@ public class AndroidOptions private constructor(b: Builder) {
         internal var trackActivities = false
         internal var autoTaps = true
         internal var layoutKeyframes = true
+        internal var screenTrees = true
         internal var captureCrashes = true
         internal var frameMetrics = true
         internal var uiToolkit = UI_TOOLKIT_VIEWS
@@ -35,6 +42,7 @@ public class AndroidOptions private constructor(b: Builder) {
         public fun trackActivities(value: Boolean): Builder = apply { trackActivities = value }
         public fun autoTaps(value: Boolean): Builder = apply { autoTaps = value }
         public fun layoutKeyframes(value: Boolean): Builder = apply { layoutKeyframes = value }
+        public fun screenTrees(value: Boolean): Builder = apply { screenTrees = value }
         public fun captureCrashes(value: Boolean): Builder = apply { captureCrashes = value }
         public fun frameMetrics(value: Boolean): Builder = apply { frameMetrics = value }
 

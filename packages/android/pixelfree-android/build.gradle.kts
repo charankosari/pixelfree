@@ -30,6 +30,9 @@ android {
 dependencies {
     api(project(":core"))
 
+    // Optional at runtime: only used to read Compose screens in apps that have Compose.
+    compileOnly("androidx.compose.ui:ui:1.7.8")
+
     testImplementation(platform("org.junit:junit-bom:5.11.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

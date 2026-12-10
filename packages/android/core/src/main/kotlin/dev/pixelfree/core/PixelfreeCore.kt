@@ -62,6 +62,8 @@ public class PixelfreeCore @JvmOverloads constructor(
     private var lastEmittedScreen: String? = null
     private val lastKeyframe = HashMap<String, String>()
     private var layoutSession: String? = null
+    private val lastTree = HashMap<String, String>()
+    private var treeSession: String? = null
     private var fgAnchor: Long = this.clock.nowMs()
     private var backgroundAt: Long? = null
 
@@ -152,8 +154,7 @@ public class PixelfreeCore @JvmOverloads constructor(
             val event = LinkedHashMap<String, Any?>()
             for ((k, v) in e) if (k is String) event[k] = v
             if (!replay) {
-                event.remove("x")
-                event.remove("y")
+                stripPosition(event)
             }
             queue.addLast(QueueEntry(event, a))
         }
@@ -237,13 +238,22 @@ public class PixelfreeCore @JvmOverloads constructor(
         }
     }
 
-    /** Tap on a target. Coordinates (normalized 0..1) are kept only with replay consent. */
+    /**
+     * Tap on a target. Coordinates (normalized 0..1) and the position on the screen tree ([hit])
+     * are kept only with replay consent.
+     */
     @JvmOverloads
-    public fun tap(targetId: String?, x: Double? = null, y: Double? = null) {
+    public fun tap(targetId: String?, x: Double? = null, y: Double? = null, hit: TreeHit? = null) {
         safe {
             synchronized(lock) {
                 if (!consent.analytics || onSensitiveScreen()) return@safe
-                emit(fields("type" to "tap", "target_id" to targetId, "x" to x, "y" to y), PURPOSE_ANALYTICS)
+                emit(
+                    fields(
+                        "type" to "tap", "target_id" to targetId, "x" to x, "y" to y,
+                        "node" to hit?.node, "nx" to hit?.nx, "ny" to hit?.ny, "tree_hash" to hit?.treeHash,
+                    ),
+                    PURPOSE_ANALYTICS,
+                )
             }
         }
     }
@@ -318,6 +328,63 @@ public class PixelfreeCore @JvmOverloads constructor(
                     }
                     lastKeyframe[screen] = sig
                 }
+            }
+        }
+    }
+
+    /** Whether a screen tree would be accepted right now; check before reading the UI. */
+    public fun wantsTree(): Boolean = synchronized(lock) { wantsTreeLocked() }
+
+    private fun wantsTreeLocked(): Boolean =
+        initialized && !disposed && consent.analytics && consent.replay && screenId != null && !onSensitiveScreen()
+
+    /**
+     * The whole current screen (protocol §4e), as built by [ScreenTree.build]. Returns null if it
+     * was refused; an unchanged screen is not sent twice in a session.
+     */
+    public fun screenTree(viewport: Viewport, nodes: List<Map<String, Any?>>): TreeResult? {
+        var result: TreeResult? = null
+        safe {
+            synchronized(lock) {
+                val screen = screenId
+                if (screen == null || !wantsTreeLocked()) return@safe
+                val vp = linkedMapOf<String, Any?>("w" to viewport.w, "h" to viewport.h)
+                if (!Validation.validateViewport(vp) || !Validation.validateTreeNodes(nodes)) {
+                    dropInvalid("screen_tree", "shape")
+                    return@safe
+                }
+                val hash = ScreenTree.hash(vp, nodes)
+                val sid = session?.id
+                if (sid != null && sid == treeSession && lastTree[screen] == hash) {
+                    result = TreeResult(hash, false)
+                    return@safe
+                }
+                val ok = emit(
+                    fields("type" to "screen_tree", "screen_id" to screen, "tree_hash" to hash, "viewport" to vp, "nodes" to nodes),
+                    PURPOSE_REPLAY,
+                )
+                if (!ok) return@safe
+                if (treeSession != session?.id) {
+                    lastTree.clear()
+                    treeSession = session?.id
+                }
+                lastTree[screen] = hash
+                result = TreeResult(hash, true)
+            }
+        }
+        return result
+    }
+
+    /** Offsets of one scroll container: `[ms since startedAt, y, x]`, 1–50 samples (protocol §4e). */
+    public fun scrollSample(screenId: String?, node: String?, startedAt: Long, samples: List<DoubleArray>) {
+        safe {
+            synchronized(lock) {
+                if (!(consent.analytics && consent.replay) || screenId in sensitive) return@safe
+                val rounded = samples.map { (dt, y, x) -> listOf(round(dt, 0), round(y, 1), round(x, 1)) }
+                emit(
+                    fields("type" to "scroll_sample", "screen_id" to screenId, "node" to node, "samples" to rounded, "ts" to startedAt),
+                    PURPOSE_REPLAY,
+                )
             }
         }
     }
@@ -531,8 +598,7 @@ public class PixelfreeCore @JvmOverloads constructor(
         if (prevReplay && !nowReplay) {
             purge(setOf(PURPOSE_REPLAY))
             for (q in queue) {
-                q.event.remove("x")
-                q.event.remove("y")
+                stripPosition(q.event)
             }
         }
 
@@ -611,8 +677,7 @@ public class PixelfreeCore @JvmOverloads constructor(
         }
         // Coordinates are validated above, then kept only with replay consent.
         if (event["type"] == "tap" && !(consent.analytics && consent.replay)) {
-            event.remove("x")
-            event.remove("y")
+            stripPosition(event)
         }
 
         s.seq = event["seq"] as Long
@@ -971,6 +1036,10 @@ public class PixelfreeCore @JvmOverloads constructor(
             if (v.isNaN() || v.isInfinite()) return v
             val r = jsRound(v).toLong()
             return if (clampZero) maxOf(0L, r) else r
+        }
+
+        fun stripPosition(event: MutableMap<String, Any?>) {
+            for (k in arrayOf("x", "y", "node", "nx", "ny", "tree_hash")) event.remove(k)
         }
 
         fun copyProps(props: Map<String, Any?>): Map<String, Any?> {

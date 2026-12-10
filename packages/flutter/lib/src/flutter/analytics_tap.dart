@@ -107,7 +107,8 @@ class _AnalyticsTapState extends State<AnalyticsTap> {
           }
         }
       }
-      core.tap(widget.targetId, x: x, y: y);
+      core.tap(widget.targetId,
+          x: x, y: y, hit: Pixelfree.hitFor(core, globalPosition));
     } catch (_) {
       // Never break the host app's input handling.
     }

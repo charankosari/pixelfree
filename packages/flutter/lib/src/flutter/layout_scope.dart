@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../core/analytics_core.dart';
 import '../core/layout.dart';
 import 'pixelfree.dart';
+import 'render_tree_reader.dart';
 
 /// Debounce window between a capture trigger and the keyframe capture.
 const Duration kLayoutCaptureDebounce = Duration(milliseconds: 300);
@@ -323,6 +324,6 @@ class _PixelfreeNodeState extends State<PixelfreeNode> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      KeyedSubtree(key: _key, child: widget.child);
+  Widget build(BuildContext context) => NodeMarker(
+      key: _key, id: widget.id, kind: widget.kind, child: widget.child);
 }

@@ -7,11 +7,14 @@ import '../core/analytics_core.dart';
 import '../core/config.dart';
 import '../core/consent.dart';
 import '../core/interfaces.dart';
+import '../core/tree.dart' show TreeHit;
 import 'device_info.dart';
 import 'http_transport.dart';
 import 'layout_scope.dart';
 import 'performance.dart';
+import 'screen_capturer.dart';
 import 'shared_preferences_storage.dart';
+import 'tap_observer.dart' show EngineTaps;
 
 /// Singleton facade wiring [AnalyticsCore] to Flutter.
 ///
@@ -25,14 +28,11 @@ import 'shared_preferences_storage.dart';
 /// Pixelfree.setConsent(const Consent(analytics: true));
 /// ```
 ///
-/// Wrap the app root once in a `PixelfreeTapObserver` to auto-capture taps
-/// (protocol §4c) and add a `PixelfreeNavigatorObserver` for screens:
+/// Add a `PixelfreeNavigatorObserver` for screens. Taps, scrolling and the
+/// look of each screen are then captured without wrapping anything:
 ///
 /// ```dart
-/// MaterialApp(
-///   navigatorObservers: [PixelfreeNavigatorObserver()],
-///   builder: (context, child) => PixelfreeTapObserver(child: child!),
-/// )
+/// MaterialApp(navigatorObservers: [PixelfreeNavigatorObserver()])
 /// ```
 ///
 /// Every static method is safe to call before [setup] (it is a no-op) and
@@ -57,7 +57,17 @@ class Pixelfree {
   static ui.ErrorCallback? _prevPlatformOnError;
   static ui.ErrorCallback? _ourPlatformOnError;
   static PerformanceMonitor? _performance;
+  static ScreenCapturer? _screens;
   static bool _autocaptureTaps = true;
+
+  /// Where a tap landed on the captured screen. Package-internal.
+  static TreeHit? hitFor(AnalyticsCore core, Offset position) {
+    final screens = _screens;
+    if (screens == null || !identical(core, _core)) return null;
+    final hit = screens.hit(position);
+    screens.afterTap();
+    return hit;
+  }
 
   /// Whether `PixelfreeTapObserver`s bound to the singleton record taps
   /// (`setup(autocaptureTaps: ...)`, default true).
@@ -80,8 +90,11 @@ class Pixelfree {
   /// `runtimeType` name; never messages or stack traces), *if* diagnostics
   /// consent is granted. Existing handlers are chained, not replaced.
   ///
-  /// [autocaptureTaps] (default true) lets a `PixelfreeTapObserver` at the
-  /// app root record taps; false turns all such observers off.
+  /// [autocaptureTaps] (default true) records taps anywhere in the app.
+  ///
+  /// [screenTrees] (default true): with replay consent, send the layout and
+  /// style of each screen (protocol §4e: boxes, colours, font sizes; never
+  /// text or pixels) so the dashboard can redraw it.
   ///
   /// Performance (diagnostics consent; protocol §4d): a cold
   /// `startup_summary` is measured once, from this call — or from
@@ -98,6 +111,7 @@ class Pixelfree {
     DeviceInfo? deviceInfo,
     bool captureErrors = true,
     bool autocaptureTaps = true,
+    bool screenTrees = true,
     bool captureFrames = true,
     DateTime? appStart,
     void Function(String message)? logger,
@@ -114,7 +128,7 @@ class Pixelfree {
     }
     _autocaptureTaps = autocaptureTaps;
     final ready = _setup(config, transport, storage, deviceInfo, captureErrors,
-        logger, sinceSetup, offsetMs, captureFrames);
+        logger, sinceSetup, offsetMs, captureFrames, screenTrees);
     _ready = ready;
     return ready;
   }
@@ -129,6 +143,7 @@ class Pixelfree {
     Stopwatch sinceSetup,
     int startOffsetMs,
     bool captureFrames,
+    bool screenTrees,
   ) async {
     try {
       final binding = WidgetsFlutterBinding.ensureInitialized();
@@ -142,6 +157,13 @@ class Pixelfree {
         logger: logger ?? (m) => debugPrint(m),
       );
       _core = core;
+      final taps = EngineTaps(core, () {
+        final view = binding.platformDispatcher.implicitView;
+        return view == null ? null : view.physicalSize / view.devicePixelRatio;
+      });
+      final screens =
+          ScreenCapturer(core, trees: screenTrees, onPointer: taps.handle);
+      _screens = screens;
       final performance = PerformanceMonitor(
         core,
         sinceSetup: sinceSetup,
@@ -154,6 +176,7 @@ class Pixelfree {
         onHide: () {
           // Close the frame visit first so it rides the background flush.
           performance.onBackground();
+          screens.onBackground();
           core.onBackground();
         },
         onShow: () {
@@ -178,6 +201,7 @@ class Pixelfree {
       if (captureErrors) _installErrorHandlers();
 
       await core.init();
+      screens.onScreen();
       // A stored diagnostics grant may already allow the startup summary.
       performance.maybeSendStartup();
     } catch (e) {
@@ -226,6 +250,7 @@ class Pixelfree {
       await _ready;
       await _core?.setConsent(consent);
       _performance?.maybeSendStartup();
+      _screens?.onScreen();
       // A replay grant should capture the current screen's wireframe.
       PixelfreeLayoutScopeState.requestCaptureAll();
     } catch (_) {}
@@ -287,6 +312,8 @@ class Pixelfree {
     _ourPlatformOnError = null;
     _prevFlutterOnError = null;
     _prevPlatformOnError = null;
+    _screens?.dispose();
+    _screens = null;
     _performance?.dispose();
     _performance = null;
     _autocaptureTaps = true;
@@ -306,6 +333,7 @@ void recordScreen(AnalyticsCore? core, String screenId, {String? layoutId}) {
     perf?.willShowScreen(screenId);
   } catch (_) {}
   core.screen(screenId, layoutId: layoutId);
+  if (identical(core, Pixelfree._core)) Pixelfree._screens?.onScreen();
   try {
     perf?.didShowScreen();
   } catch (_) {}

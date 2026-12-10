@@ -136,6 +136,14 @@
       if (n.m) d.classList.add('mask');
       else if (n.k === 'image') d.classList.add('img');
       else if (n.k === 'icon') d.classList.add('icon');
+      // Native toggles are painted by the platform, so no colours are known. (The on/off state is not sent.)
+      else if (n.k === 'switch' && !n.bg && !nodes.some((c) => c.p === i && (c.bg || c.bw || c.k === 'icon' || c.k === 'image' || c.k === 'text'))) {
+        const h = Math.min(s.h, 22) * k, w = Math.min(s.w * k, h * 1.7), t = el('div', 'ln');
+        Object.assign(t.style, { width: w + 'px', height: h + 'px', top: (s.h * k - h) / 2 + 'px', left: (s.w * k - w) / 2 + 'px', borderRadius: h + 'px', background: '#c3c8d2' });
+        d.append(t);
+      }
+      // Drawn by the app's own code: only its place is known.
+      else if (n.k === 'other' && !n.bg && nodes[n.p]?.k !== 'switch') st.background = '#8088981f';
       else if (n.k === 'text') {
         const rows = Math.min(60, Math.max(1, n.ln ?? 1)), row = s.h / rows, bar = Math.min(row * .8, (n.fs ?? 14) * .62);
         for (let l = 0; l < rows; l++) {

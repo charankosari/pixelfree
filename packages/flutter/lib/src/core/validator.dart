@@ -4,6 +4,7 @@
 // truncated or partially sent.
 
 import 'layout.dart';
+import 'tree.dart' show kMaxTreeNodes, kTreeKinds;
 
 final RegExp _uuidRe = RegExp(
     r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
@@ -27,6 +28,8 @@ const Set<String> kEventTypes = <String>{
   'custom',
   'error_summary',
   'layout_keyframe',
+  'screen_tree',
+  'scroll_sample',
   'request_summary',
   'startup_summary',
   'frame_summary',
@@ -72,6 +75,11 @@ const Set<String> _allowedKeys = <String>{
   'frames',
   'slow_frames',
   'frozen_frames',
+  'tree_hash',
+  'node',
+  'nx',
+  'ny',
+  'samples',
 };
 
 const Set<String> _viewportKeys = <String>{'w', 'h'};
@@ -171,6 +179,64 @@ String? validateLayoutNodes(Object? nodes) {
   return null;
 }
 
+final RegExp _colorRe = RegExp(r'^#[0-9a-f]{8}$');
+final RegExp _hashRe = RegExp(r'^[0-9a-f]{16}$');
+const List<String> _treeRequired = <String>['id', 'p', 'k', 'x', 'y', 'w', 'h'];
+const double _maxScrollPx = 1000000;
+
+bool _intIn(Object? v, int lo, int hi) => v is int && v >= lo && v <= hi;
+
+bool _validTreeField(Object? key, Object? v) => switch (key) {
+      'id' => isIdentifier(v),
+      'p' => _intIn(v, -1, kMaxTreeNodes - 1),
+      'k' => kTreeKinds.contains(v),
+      'x' || 'y' => _inRange(v, -100000, 100000),
+      'w' || 'h' => _inRange(v, 0, 100000),
+      'bg' || 'fg' || 'bc' => v is String && _colorRe.hasMatch(v),
+      'r' => _inRange(v, 0, 10000),
+      'bw' || 'fs' => _inRange(v, 0, 1000),
+      'fw' => _intIn(v, 100, 900),
+      'ta' => v == 'l' || v == 'c' || v == 'r',
+      'ln' => _intIn(v, 0, 10000),
+      'lw' || 'o' => _isUnit(v),
+      'cw' || 'ch' => _inRange(v, 0, _maxScrollPx),
+      'sx' || 'sy' => _inRange(v, -_maxScrollPx, _maxScrollPx),
+      'm' => v is bool,
+      _ => false,
+    };
+
+/// Validates a `screen_tree` `nodes` array (protocol §4e): exactly one root,
+/// parents before children, known fields only.
+String? validateTreeNodes(Object? nodes) {
+  if (nodes is! List) return 'nodes must be an array';
+  if (nodes.isEmpty) return 'nodes is empty';
+  if (nodes.length > kMaxTreeNodes) return 'more than $kMaxTreeNodes nodes';
+  for (var i = 0; i < nodes.length; i++) {
+    final n = nodes[i];
+    if (n is! Map) return 'nodes[$i]: must be an object';
+    for (final k in _treeRequired) {
+      if (n[k] == null) return 'nodes[$i]: requires $k';
+    }
+    for (final e in n.entries) {
+      if (!_validTreeField(e.key, e.value)) {
+        return 'nodes[$i]: invalid "${e.key}"';
+      }
+    }
+    final p = n['p'] as int;
+    if (i == 0 ? p != -1 : p < 0 || p >= i) return 'nodes[$i]: invalid parent';
+  }
+  return null;
+}
+
+bool _validSamples(Object? v) =>
+    v is List &&
+    v.isNotEmpty &&
+    v.length <= 50 &&
+    v.every((s) =>
+        s is List &&
+        s.length == 3 &&
+        s.every((n) => _inRange(n, -_maxScrollPx, _maxScrollPx)));
+
 /// Validates a fully-built event map against the v1 event schema.
 /// Returns `null` when valid, otherwise a short reason (for debug logs).
 String? validateEvent(Map<String, Object?> e) {
@@ -243,8 +309,20 @@ String? validateEvent(Map<String, Object?> e) {
     if (err != null) return err;
   }
   if (e.containsKey('nodes')) {
-    final err = validateLayoutNodes(e['nodes']);
+    final err = type == 'screen_tree'
+        ? validateTreeNodes(e['nodes'])
+        : validateLayoutNodes(e['nodes']);
     if (err != null) return err;
+  }
+  if (e.containsKey('tree_hash')) {
+    final v = e['tree_hash'];
+    if (v is! String || !_hashRe.hasMatch(v)) return 'invalid tree_hash';
+  }
+  if (e.containsKey('node') && !isIdentifier(e['node'])) return 'invalid node';
+  if (e.containsKey('nx') && !_isUnit(e['nx'])) return 'nx out of range';
+  if (e.containsKey('ny') && !_isUnit(e['ny'])) return 'ny out of range';
+  if (e.containsKey('samples') && !_validSamples(e['samples'])) {
+    return 'invalid samples';
   }
 
   if (e.containsKey('method') && !_methods.contains(e['method'])) {
@@ -326,6 +404,16 @@ String? validateEvent(Map<String, Object?> e) {
       if (purpose != 'replay') {
         return 'layout_keyframe purpose must be replay';
       }
+    case 'screen_tree':
+      for (final k in const ['screen_id', 'tree_hash', 'viewport', 'nodes']) {
+        if (!e.containsKey(k)) return 'screen_tree requires $k';
+      }
+      if (purpose != 'replay') return 'screen_tree purpose must be replay';
+    case 'scroll_sample':
+      for (final k in const ['screen_id', 'node', 'samples']) {
+        if (!e.containsKey(k)) return 'scroll_sample requires $k';
+      }
+      if (purpose != 'replay') return 'scroll_sample purpose must be replay';
     case 'app_background':
       if (!e.containsKey('foreground_ms')) {
         return 'app_background requires foreground_ms';

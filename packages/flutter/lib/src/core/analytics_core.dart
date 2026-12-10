@@ -18,6 +18,7 @@ import 'interfaces.dart';
 import 'layout.dart';
 import 'network.dart';
 import 'queue.dart';
+import 'tree.dart';
 import 'validator.dart';
 
 const String kSdkName = 'pixelfree-flutter';
@@ -41,6 +42,16 @@ class _Session {
   /// Signature of the last `layout_keyframe` emitted per screen in this
   /// session (dedupe, protocol §4b rule 4). A new session starts empty.
   final Map<String, String> lastKeyframe = <String, String>{};
+
+  /// Hash of the last `screen_tree` per screen in this session (§4e).
+  final Map<String, String> lastTree = <String, String>{};
+}
+
+/// Positions are replay data: kept only with replay consent.
+void _stripPosition(Map<String, Object?> event) {
+  for (final k in const ['x', 'y', 'node', 'nx', 'ny', 'tree_hash']) {
+    event.remove(k);
+  }
 }
 
 class AnalyticsCore {
@@ -230,14 +241,23 @@ class AnalyticsCore {
       });
 
   /// Records a completed tap. [x]/[y] are normalized 0..1 viewport
-  /// coordinates; they are validated, then attached only if replay consent
-  /// is granted.
-  void tap(String targetId, {double? x, double? y}) => _guard('tap', () {
+  /// coordinates and [hit] the position on the screen tree (§4e); they are
+  /// validated, then attached only if replay consent is granted.
+  void tap(String targetId, {double? x, double? y, TreeHit? hit}) =>
+      _guard('tap', () {
         if (!_consent.analytics || _isSensitiveScreen) return;
         _emit(
           'tap',
           'analytics',
-          <String, Object?>{'target_id': targetId, 'x': x, 'y': y},
+          <String, Object?>{
+            'target_id': targetId,
+            'x': x,
+            'y': y,
+            'node': hit?.node,
+            'nx': hit?.nx,
+            'ny': hit?.ny,
+            'tree_hash': hit?.treeHash,
+          },
           stripCoordinates: !_consent.effectiveReplay,
         );
       });
@@ -292,6 +312,68 @@ class AnalyticsCore {
           'nodes': nodeMaps,
         });
         if (ok) session.lastKeyframe[screenId] = signature;
+      });
+
+  /// Whether a screen tree would be accepted right now; check before reading
+  /// the UI.
+  bool get wantsTree =>
+      !_disposed &&
+      _consent.effectiveReplay &&
+      _currentScreen != null &&
+      !_isSensitiveScreen &&
+      (_session?.analytics ?? false);
+
+  /// Records the whole current screen (protocol §4e), as built by
+  /// `buildTree`. Returns null if it was refused; an unchanged screen is not
+  /// sent twice in a session.
+  TreeResult? screenTree(
+      Map<String, Object?> viewport, List<Map<String, Object?>> nodes) {
+    TreeResult? result;
+    _guard('screenTree', () {
+      if (!wantsTree) return;
+      final screenId = _currentScreen!;
+      final session = _session!;
+      final err = validateViewport(viewport) ?? validateTreeNodes(nodes);
+      if (err != null) {
+        _countInvalid('screen_tree', err);
+        return;
+      }
+      final hash = treeHash(viewport, nodes);
+      if (session.lastTree[screenId] == hash) {
+        result = TreeResult(hash, sent: false);
+        return;
+      }
+      final ok = _emit('screen_tree', 'replay', <String, Object?>{
+        'screen_id': screenId,
+        'tree_hash': hash,
+        'viewport': viewport,
+        'nodes': nodes,
+      });
+      if (!ok) return;
+      session.lastTree[screenId] = hash;
+      result = TreeResult(hash, sent: true);
+    });
+    return result;
+  }
+
+  /// Offsets of one scroll container: `[ms since startedAtMs, y, x]`, 1–50
+  /// samples (protocol §4e).
+  void scrollSample(String screenId, String node, int startedAtMs,
+          List<List<double>> samples) =>
+      _guard('scrollSample', () {
+        if (!_consent.effectiveReplay ||
+            config.sensitiveScreens.contains(screenId)) {
+          return;
+        }
+        _emit('scroll_sample', 'replay', <String, Object?>{
+          'screen_id': screenId,
+          'node': node,
+          'ts': startedAtMs,
+          'samples': <List<double>>[
+            for (final s in samples)
+              <double>[roundTo(s[0], 0), roundTo(s[1], 1), roundTo(s[2], 1)],
+          ],
+        });
       });
 
   /// Records one coalesced scroll gesture.
@@ -422,7 +504,8 @@ class AnalyticsCore {
         }
         _foregroundSince = now;
         // Back from a failed upload (e.g. offline spell): retry now instead of waiting out backoff.
-        if (_nextRetryAtMs > 0 && !_queue.isEmpty) _scheduleDrain(explicit: true);
+        if (_nextRetryAtMs > 0 && !_queue.isEmpty)
+          _scheduleDrain(explicit: true);
       });
 
   /// Sends everything queued now. Retries a failed batch immediately
@@ -499,8 +582,7 @@ class AnalyticsCore {
       _queue.removeWhere((e) => e.purpose == 'replay');
       for (final e in _queue.items) {
         if (e.type == 'tap') {
-          e.event.remove('x');
-          e.event.remove('y');
+          _stripPosition(e.event);
         }
       }
     }
@@ -605,8 +687,7 @@ class AnalyticsCore {
       return false;
     }
     if (stripCoordinates) {
-      event.remove('x');
-      event.remove('y');
+      _stripPosition(event);
     }
 
     session.seq++;
@@ -846,8 +927,7 @@ class AnalyticsCore {
           continue;
         }
         if (!_consent.effectiveReplay) {
-          event.remove('x');
-          event.remove('y');
+          _stripPosition(event);
         }
         final q = QueuedEvent(event, item['a'] as String);
         final b = item['b'];

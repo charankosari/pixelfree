@@ -19,6 +19,11 @@ public object Validation {
     private val ROUTE = Regex("/[A-Za-z0-9_.:/-]{0,127}")
     private val METHODS = setOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "OTHER")
     private val NODE_KEYS = setOf("id", "kind", "x", "y", "w", "h")
+    private val TREE_KINDS = setOf("view", "text", "image", "icon", "input", "button", "switch", "scroll", "list", "other")
+    private val COLOR = Regex("#[0-9a-f]{8}")
+    private val HASH = Regex("[0-9a-f]{16}")
+    private val TREE_REQUIRED = arrayOf("id", "p", "k", "x", "y", "w", "h")
+    private const val MAX_PX = 1000000.0
     private const val MIN_TS = 1500000000000L
     private const val MAX_TS = 4102444800000L
 
@@ -80,6 +85,44 @@ public object Validation {
         return true
     }
 
+    private fun isInt(v: Any?, lo: Int, hi: Int): Boolean = isInteger(v) && inRange(v, lo.toDouble(), hi.toDouble())
+
+    private fun validTreeField(key: Any?, v: Any?): Boolean = when (key) {
+        "id" -> isIdent(v)
+        "p" -> isInt(v, -1, ScreenTree.MAX_NODES - 1)
+        "k" -> v in TREE_KINDS
+        "x", "y" -> inRange(v, -100000.0, 100000.0)
+        "w", "h" -> inRange(v, 0.0, 100000.0)
+        "sx", "sy" -> inRange(v, -MAX_PX, MAX_PX)
+        "cw", "ch" -> inRange(v, 0.0, MAX_PX)
+        "bg", "fg", "bc" -> v is String && COLOR.matches(v)
+        "r" -> inRange(v, 0.0, 10000.0)
+        "bw" -> inRange(v, 0.0, 1000.0)
+        "fs" -> inRange(v, 0.0, 1000.0)
+        "fw" -> isInt(v, 100, 900)
+        "ta" -> v == "l" || v == "c" || v == "r"
+        "ln" -> isInt(v, 0, 10000)
+        "lw", "o" -> isUnit(v)
+        "m" -> v is Boolean
+        else -> false
+    }
+
+    /** Protocol §4e: exactly one root, parents before children, known fields only. */
+    @JvmStatic
+    public fun validateTreeNodes(nodes: Any?): Boolean {
+        if (nodes !is List<*> || nodes.isEmpty() || nodes.size > ScreenTree.MAX_NODES) return false
+        for ((i, n) in nodes.withIndex()) {
+            if (n !is Map<*, *> || TREE_REQUIRED.any { n[it] == null }) return false
+            if (n.any { (k, v) -> !validTreeField(k, v) }) return false
+            val p = (n["p"] as Number).toInt()
+            if (if (i == 0) p != -1 else p < 0 || p >= i) return false
+        }
+        return true
+    }
+
+    private fun validateSamples(v: Any?): Boolean =
+        v is List<*> && v.size in 1..50 && v.all { s -> s is List<*> && s.size == 3 && s.all { inRange(it, -MAX_PX, MAX_PX) } }
+
     /** Returns null when the event is valid, otherwise a short reason. */
     @JvmStatic
     public fun validateEvent(e: Map<String, Any?>): String? {
@@ -101,7 +144,12 @@ public object Validation {
         e["props"]?.let { if (!validateProps(it)) return "props" }
         e["sensitive"]?.let { if (it !is Boolean) return "sensitive" }
         e["viewport"]?.let { if (!validateViewport(it)) return "viewport" }
-        e["nodes"]?.let { if (!validateNodes(it)) return "nodes" }
+        e["nodes"]?.let { if (!(if (e["type"] == "screen_tree") validateTreeNodes(it) else validateNodes(it))) return "nodes" }
+        e["tree_hash"]?.let { if (!(it is String && HASH.matches(it))) return "tree_hash" }
+        e["node"]?.let { if (!isIdent(it)) return "node" }
+        e["nx"]?.let { if (!isUnit(it)) return "nx" }
+        e["ny"]?.let { if (!isUnit(it)) return "ny" }
+        e["samples"]?.let { if (!validateSamples(it)) return "samples" }
         e["method"]?.let { if (it !is String || it !in METHODS) return "method" }
         e["host"]?.let { if (!(it is String && HOST.matches(it))) return "host" }
         e["route"]?.let { if (!(it is String && ROUTE.matches(it))) return "route" }
@@ -125,6 +173,14 @@ public object Validation {
             "app_background" -> if (e["foreground_ms"] == null) return "foreground_ms_required"
             "layout_keyframe" -> {
                 if (e["screen_id"] == null || e["viewport"] == null || e["nodes"] == null) return "layout_fields_required"
+                if (purpose != "replay") return "purpose"
+            }
+            "screen_tree" -> {
+                if (e["screen_id"] == null || e["tree_hash"] == null || e["viewport"] == null || e["nodes"] == null) return "tree_fields_required"
+                if (purpose != "replay") return "purpose"
+            }
+            "scroll_sample" -> {
+                if (e["screen_id"] == null || e["node"] == null || e["samples"] == null) return "scroll_sample_fields_required"
                 if (purpose != "replay") return "purpose"
             }
             "request_summary" -> {

@@ -25,14 +25,16 @@ import org.junit.jupiter.api.fail
 @Suppress("UNCHECKED_CAST")
 class ConformanceTest {
     private val protocolDir = File(System.getProperty("pixelfree.protocolDir") ?: "../../../protocol")
-    private val scenarios = Json.parse(File(protocolDir, "fixtures/conformance/scenarios.v1.json").readText()) as List<Map<String, Any?>>
+    private val scenarios = listOf("scenarios.v1.json", "scenarios.v1_1.json").flatMap {
+        Json.parse(File(protocolDir, "fixtures/conformance/$it").readText()) as List<Map<String, Any?>>
+    }
     private val mapper = ObjectMapper()
     private val schema: JsonSchema = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012)
         .getSchema(File(protocolDir, "schema/batch.v1.schema.json").readText())
 
     @Test
-    fun `fixture file has all 31 scenarios`() {
-        assertEquals(31, scenarios.size)
+    fun `fixture files have all 38 scenarios`() {
+        assertEquals(38, scenarios.size)
     }
 
     @TestFactory
@@ -82,7 +84,16 @@ class ConformanceTest {
             when (st["op"]) {
                 "set_consent" -> core.setConsent(st["analytics"] == true, st["diagnostics"] == true, st["replay"] == true)
                 "screen" -> core.screen(st["screen_id"] as String?, st["layout_id"] as String?)
-                "tap" -> core.tap(st["target_id"] as String?, st["x"]?.let { num(it) }, st["y"]?.let { num(it) })
+                "tap" -> core.tap(st["target_id"] as String?, st["x"]?.let { num(it) }, st["y"]?.let { num(it) },
+                    st["node"]?.let { TreeHit(it as String, num(st["nx"]), num(st["ny"]), st["tree_hash"] as String) })
+                "tree" -> {
+                    val vp = st["viewport"] as Map<String, Any?>
+                    core.screenTree(Viewport(num(vp["w"]), num(vp["h"])), st["nodes"] as List<Map<String, Any?>>)
+                }
+                "scroll_sample" -> core.scrollSample(
+                    st["screen_id"] as String?, st["node"] as String?, num(st["started_at"]).toLong(),
+                    (st["samples"] as List<List<Any?>>).map { s -> DoubleArray(3) { num(s[it]) } },
+                )
                 "scroll" -> core.scroll(st["target_id"] as String?, num(st["max_offset_y"]), num(st["duration_ms"]))
                 "track" -> core.track(st["name"] as String?, st["props"] as Map<String, Any?>?)
                 "error" -> core.captureError(st["error_type"] as String?, st["handled"] == true)

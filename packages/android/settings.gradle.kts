@@ -18,3 +18,5 @@ rootProject.name = "pixelfree-android-sdk"
 
 include(":core")
 include(":pixelfree-android")
+// Tests only: reads real Views, RecyclerView and Compose screens on the JVM (Robolectric).
+include(":ui-tests")

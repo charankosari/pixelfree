@@ -60,7 +60,7 @@ Config options (`PixelfreeConfig.Builder`): `appBuild`, `flushAt` (20), `flushIn
 (15 000), `maxQueueSize` (1000), `maxBatchSize` (500), `sessionTimeoutMs` (30 min),
 `networkHosts`, `sensitiveScreens`, `debug`, `logger`.
 Android options (`AndroidOptions.Builder`): `trackActivities` (off), `autoTaps` (on),
-`layoutKeyframes` (on), `captureCrashes` (on), `frameMetrics` (on, API 24+),
+`screenTrees` (on), `layoutKeyframes` (on), `captureCrashes` (on), `frameMetrics` (on, API 24+),
 `uiToolkit` (`android_views` | `jetpack_compose`), `appStartElapsedRealtimeMs`.
 
 ## Consent
@@ -128,7 +128,25 @@ You can also record taps explicitly — `Pixelfree.tap("add_to_cart")` — e.g. 
 Coordinates (normalized to the window) are attached only with `replay` consent.
 Views are held weakly; `Pixelfree.untrackView(view)` removes one explicitly.
 
-## Layout keyframes (semantic replay)
+## Screen previews
+
+With `analytics` + `replay` consent, pixelfree sends how each screen is *built* (protocol §4e,
+`screen_tree`), so the dashboard can redraw it at full length and put taps and scrolling on it.
+It works for XML/Java views and Jetpack Compose, without registering anything.
+
+* **Sent:** boxes, colours, corner radii, borders, font size and weight, number of text lines,
+  where images, icons, inputs, buttons and scroll areas are.
+* **Never sent:** text, labels, content descriptions, image contents, pixels. Text inputs and
+  WebViews are always a hatched block.
+* Hide any part yourself: `Pixelfree.hideView(view)` or `view.pixelfreePrivate()`.
+* Nothing is read on sensitive screens or without replay consent. A screen is read after it
+  settles, at most once per second, and sent only when it looks different.
+* Lists (`RecyclerView`, `ListView`, `LazyColumn`) only build visible rows: rows a user scrolled
+  past are kept in the picture, rows nobody reached stay empty.
+
+Turn it off with `AndroidOptions.Builder().screenTrees(false)`.
+
+## Layout keyframes (registered views)
 
 With `analytics` + `replay` consent, the SDK snapshots where the **registered** views of the
 current screen are (`getLocationInWindow` + size, normalized by the decor view; viewport in dp),
@@ -184,12 +202,13 @@ Any other client: call `PixelfreeHttp.record(method, url, status /* 0 = network 
 ## What is (and isn't) collected
 
 Collected (per purpose above): random `anon_id`, session ids, event types, screen ids you choose,
-registered view ids and their normalized boxes, tap targets (and, with replay, normalized tap
+registered view ids and their normalized boxes, with replay the layout and style of screens
+(boxes, colours, font sizes), tap targets (and, with replay, normalized tap
 coordinates), scroll depth, custom event names/props you pass, exception class names, request
 route templates of allowlisted hosts, startup and frame timings, app version/build, OS **major**
 version, `android`, UI toolkit, phone/tablet/tv.
 
-Never collected: screenshots or pixels, text/labels/content descriptions, view hierarchy,
+Never collected: screenshots or pixels, text/labels/content descriptions,
 advertising id, Android id or other device identifiers, device model, IP-derived data on the
 client, exception messages or stack traces, URLs, query strings, headers or bodies.
 
@@ -213,9 +232,10 @@ reset and after each acknowledged batch; debounced ≤ 1 s otherwise).
 ## Development
 
 ```sh
-./gradlew :core:test                        # unit tests + 31 protocol conformance scenarios
+./gradlew :core:test                        # unit tests + 38 protocol conformance scenarios
 ./gradlew :pixelfree-android:testDebugUnitTest
 ./gradlew :pixelfree-android:assembleRelease
+./gradlew :ui-tests:testDebugUnitTest       # real Java and Compose screens, on the JVM
 ```
 
 Requires JDK 17+ and an Android SDK (`sdk.dir` in `local.properties`). Gradle 9.4.1 / AGP 9.2.1 /
@@ -224,7 +244,8 @@ Kotlin 2.3.20. `gradle.properties` caps the build at ~1 GB heap with no daemon.
 ## Limitations
 
 * Jetpack Compose: auto taps work (window level) but resolve to grid cells unless you register
-  `View`s; there is no Compose `Modifier` for layout nodes yet. Use `uiToolkit(UI_TOOLKIT_COMPOSE)`
+  `View`s; there is no Compose `Modifier` for ids yet. Screen previews place the tap on the exact
+  element either way. Use `uiToolkit(UI_TOOLKIT_COMPOSE)`
   and report screens via the Navigation listener above.
 * Dialogs/popups have their own windows and are not observed for taps.
 * Events captured in the few ms before stored state has loaded (right after `setup`) are dropped;
