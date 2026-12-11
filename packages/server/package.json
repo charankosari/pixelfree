@@ -1,0 +1,17 @@
+{
+  "name": "@pixelfree/server",
+  "version": "0.1.0",
+  "description": "Counts pixelfree events and shows them: pages, items, flow, touch heatmaps. Stores in SQLite, Postgres, MySQL or MongoDB.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "exports": { ".": "./src/server.mjs", "./engine": "./src/engine.mjs", "./db": "./src/db/index.mjs" },
+  "bin": { "pixelfree-server": "./src/cli.mjs" },
+  "files": ["src", "web"],
+  "engines": { "node": ">=22.13" },
+  "scripts": { "test": "node --test --test-concurrency=1 test/*.test.mjs" },
+  "dependencies": { "ajv": "8.17.1" },
+  "peerDependencies": { "mongodb": "^6.0.0 || ^7.0.0", "mysql2": "^3.0.0", "pg": "^8.0.0" },
+  "peerDependenciesMeta": { "mongodb": { "optional": true }, "mysql2": { "optional": true }, "pg": { "optional": true } },
+  "devDependencies": { "mongodb": "^6.0.0", "mysql2": "^3.11.0", "pg": "^8.13.1" }
+}
