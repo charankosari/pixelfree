@@ -14,7 +14,7 @@ const Ctx = createContext<Shared | null>(null);
 
 /**
  * One shared consent state for the whole app. `useConsent()` keeps its state per component,
- * so the first-run sheet and the Profile switch must go through a single instance.
+ * so everything that reads or sets it must go through a single instance.
  */
 export function ConsentProvider({ children }: { children: ReactNode }) {
   const [consent, setConsent] = useConsent();

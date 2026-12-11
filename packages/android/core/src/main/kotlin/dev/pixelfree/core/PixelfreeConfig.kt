@@ -18,11 +18,18 @@ public class PixelfreeConfig private constructor(b: Builder) {
     public val appVersion: String = b.appVersion
     public val appBuild: String? = b.appBuild
 
-    /** Flush when this many events are queued. Default 20. */
+    /** Send early when this many events are queued. Default 200. */
     public val flushAt: Int = maxOf(1, b.flushAt)
 
-    /** Periodic flush interval; 0 disables the timer. Default 15 000. */
+    /** Everything captured in this time goes out as one upload; 0 disables the timer. Default 60 000. */
     public val flushIntervalMs: Long = maxOf(0L, b.flushIntervalMs)
+
+    /**
+     * Send what is queued when the app is closed or sent to the background. Default true.
+     * With false it is only saved on the device and sent the next time the app is opened: one
+     * upload less per visit, but the last minute of users who never come back is never received.
+     */
+    public val sendOnBackground: Boolean = b.sendOnBackground
 
     /** Max queued events; the oldest are dropped on overflow. Default 1000. */
     public val maxQueueSize: Int = maxOf(1, b.maxQueueSize)
@@ -49,6 +56,7 @@ public class PixelfreeConfig private constructor(b: Builder) {
         it.appBuild = appBuild
         it.flushAt = flushAt
         it.flushIntervalMs = flushIntervalMs
+        it.sendOnBackground = sendOnBackground
         it.maxQueueSize = maxQueueSize
         it.maxBatchSize = maxBatchSize
         it.sessionTimeoutMs = sessionTimeoutMs
@@ -64,8 +72,9 @@ public class PixelfreeConfig private constructor(b: Builder) {
         internal val appVersion: String,
     ) {
         internal var appBuild: String? = null
-        internal var flushAt: Int = 20
-        internal var flushIntervalMs: Long = 15_000
+        internal var flushAt: Int = 200
+        internal var flushIntervalMs: Long = 60_000
+        internal var sendOnBackground: Boolean = true
         internal var maxQueueSize: Int = 1000
         internal var maxBatchSize: Int = PROTOCOL_MAX_BATCH
         internal var sessionTimeoutMs: Long = 30 * 60 * 1000L
@@ -77,6 +86,7 @@ public class PixelfreeConfig private constructor(b: Builder) {
         public fun appBuild(value: String?): Builder = apply { appBuild = value }
         public fun flushAt(value: Int): Builder = apply { flushAt = value }
         public fun flushIntervalMs(value: Long): Builder = apply { flushIntervalMs = value }
+        public fun sendOnBackground(value: Boolean): Builder = apply { sendOnBackground = value }
         public fun maxQueueSize(value: Int): Builder = apply { maxQueueSize = value }
         public fun maxBatchSize(value: Int): Builder = apply { maxBatchSize = value }
         public fun sessionTimeoutMs(value: Long): Builder = apply { sessionTimeoutMs = value }

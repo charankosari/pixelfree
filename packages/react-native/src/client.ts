@@ -37,6 +37,12 @@ export interface ReactNativeAnalyticsConfig extends AnalyticsConfig {
    * never text or pixels) so the dashboard can redraw it (protocol §4e). Default true.
    */
   screenTrees?: boolean;
+  /**
+   * With replay consent, also send the boxes of registered components (`layout_keyframe`,
+   * protocol §4b). `screenTrees` contain the same and more, so a dashboard that reads those
+   * can save this traffic with false. Default true.
+   */
+  layoutKeyframes?: boolean;
   /** Gzip request bodies ≥ 1 KB. Default true. */
   gzip?: boolean;
   /** Overrides for tests or custom platforms. */
@@ -107,6 +113,8 @@ export class Pixelfree {
   } | null = null;
   readonly autocaptureTaps: boolean;
   private readonly screenTrees: boolean;
+  private readonly debug: boolean;
+  private readonly layoutKeyframes: boolean;
   private rootView: unknown = null;
   private detachRoot: (() => void) | null = null;
   /** Last captured tree of the current screen, with live view handles for hit-testing taps. */
@@ -134,6 +142,8 @@ export class Pixelfree {
     });
     this.autocaptureTaps = config.autocaptureTaps !== false;
     this.screenTrees = config.screenTrees !== false;
+    this.debug = config.debug === true;
+    this.layoutKeyframes = config.layoutKeyframes !== false;
     this.endpoint = config.endpoint.replace(/\/+$/, '');
     this.ready = this.core.init();
     if ((config.networkHosts?.length ?? 0) > 0) this.unpatchXhr = patchXhr(this);
@@ -250,8 +260,9 @@ export class Pixelfree {
       const built = buildTree(source, { w: width, h: height });
       const r = this.core.screenTree(built.viewport, built.nodes);
       if (r) this.tree = { screen, hash: r.hash, built, at: r.sent ? Date.now() : (this.tree?.at ?? 0) };
-    } catch {
-      // never interfere with the host app
+    } catch (e) {
+      // Never interfere with the host app, but don't hide it from its developer.
+      if (this.debug) console.warn(`[pixelfree] could not read the screen: ${errorTypeOf(e)}`);
     }
   }
 
@@ -446,7 +457,7 @@ export class Pixelfree {
       }
       this.boxCache.set(screen, boxes);
       const now = this.core.getConsent();
-      if (nodes.length > 0 && now.analytics && now.replay) this.core.layout({ w: width, h: height }, nodes.slice(0, 200));
+      if (this.layoutKeyframes && nodes.length > 0 && now.analytics && now.replay) this.core.layout({ w: width, h: height }, nodes.slice(0, 200));
     } catch {
       // never interfere with the host app
     } finally {

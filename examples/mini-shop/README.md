@@ -16,12 +16,21 @@ pnpm db              # private Postgres in .local/pgdata (uses your installed Po
 pnpm web:build       # the shop, served by the backend
 pnpm server          # shop on http://localhost:4100, collected data on http://localhost:4100/admin
 pnpm tunnel          # prints a public https URL; open it on your phone
-pnpm drive           # five automated shoppers use the app, then Postgres is checked against what they did
+pnpm drive           # six automated shoppers use the app, then Postgres is checked against what they did
 ```
 
 `/admin` has an overview, **Hotspots** (taps drawn on each page) and **Session preview** (one visit,
 step by step). Both are redrawn from `screen_tree`, `scroll_sample` and `tap` events; there are no screenshots.
-Each distinct page look is stored once in `screen_trees`.
+Product photos in the redrawn pages come from `assets/products` by product id; the app sends only the id.
+**Users** shows what each anonymous user opened and for how long.
+
+The app uploads once per minute of use. Closing it only saves what is left on the phone; the next
+opening sends that (`sendOnBackground` in `App.tsx`).
+
+Storage (`server/store.mjs`): one compressed row per upload while a visit is running; 45 minutes after
+its last upload the visit is packed into one small block (`server/lean.mjs`). Visits are deleted after
+`KEEP_DAYS` (default 30); users, counts, time spent and hotspots stay. Run `pnpm drive` against a test database
+(`DATABASE_URL=…`, and a second server on another `PORT`) if you want to keep your own numbers clean.
 It only answers on this PC, never through the tunnel. The tunnel URL changes on every start.
 Use another database with `DATABASE_URL=postgres://…`. Stop the demo database with `pnpm db:stop`.
 

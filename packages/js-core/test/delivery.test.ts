@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AnalyticsCore, parseRetryAfter, type Batch, type KeyValueStorage, type TransportResult } from '../src';
 
-function setup(opts: { responses?: TransportResult[]; storage?: KeyValueStorage; flushAt?: number } = {}) {
+function setup(opts: { responses?: TransportResult[]; storage?: KeyValueStorage; flushAt?: number; sendOnBackground?: boolean } = {}) {
   let clock = 1764590400000;
   const sent: Batch[] = [];
   const responses = [...(opts.responses ?? [])];
@@ -12,7 +12,7 @@ function setup(opts: { responses?: TransportResult[]; storage?: KeyValueStorage;
     setItem: async (k, v) => void store.set(k, v),
   };
   const core = new AnalyticsCore(
-    { projectKey: 'pk_test_unit', endpoint: 'http://x', appVersion: '1.0.0', flushAt: opts.flushAt ?? 1000, flushIntervalMs: 0 },
+    { projectKey: 'pk_test_unit', endpoint: 'http://x', appVersion: '1.0.0', flushAt: opts.flushAt ?? 1000, flushIntervalMs: 0, sendOnBackground: opts.sendOnBackground },
     {
       transport: async (b) => {
         sent.push(JSON.parse(JSON.stringify(b)));
@@ -163,5 +163,58 @@ describe('parseRetryAfter', () => {
     expect(parseRetryAfter('30')).toBe(30000);
     expect(parseRetryAfter(null)).toBeUndefined();
     expect(parseRetryAfter('soon')).toBeUndefined();
+  });
+});
+
+describe('closing the app', () => {
+  const types = (b: Batch) => b.events.map((e) => e.type);
+
+  it('sendOnBackground: false only saves; coming back sends', async () => {
+    const { core, sent } = setup({ sendOnBackground: false, flushAt: 1 });
+    await core.init();
+    core.setConsent(grant);
+    await core.idle();
+    sent.length = 0;
+    core.onBackground();
+    core.track('late'); // must not trigger a send either
+    await core.idle();
+    expect(sent).toHaveLength(0);
+    core.onForeground();
+    await core.idle();
+    expect(sent.flatMap(types)).toEqual(['app_background', 'custom', 'app_foreground']);
+  });
+
+  it('what was saved is sent once on the next start, in one upload', async () => {
+    const store = new Map<string, string>();
+    const storage: KeyValueStorage = { getItem: async (k) => store.get(k) ?? null, setItem: async (k, v) => void store.set(k, v) };
+    const first = setup({ sendOnBackground: false, storage });
+    await first.core.init();
+    first.core.setConsent(grant);
+    first.core.track('bought');
+    first.core.onBackground();
+    await first.core.idle();
+    first.core.dispose(); // swiped away
+    expect(first.sent).toHaveLength(0);
+
+    const second = setup({ sendOnBackground: false, storage });
+    await second.core.init();
+    await second.core.idle();
+    expect(second.sent.map(types)).toEqual([['session_start', 'custom', 'app_background', 'session_start']]);
+
+    const third = setup({ sendOnBackground: false, storage });
+    await third.core.init();
+    await third.core.idle();
+    expect(third.sent).toHaveLength(0);
+  });
+
+  it('events captured during an upload wait for the next one', async () => {
+    const { core, sent } = setup({ flushAt: 2 });
+    await core.init();
+    core.setConsent(grant);
+    core.track('a'); // reaches flushAt: the upload starts now
+    core.track('b');
+    await core.idle();
+    expect(sent.map((b) => b.events.length)).toEqual([2]);
+    expect(core.queueSize()).toBe(1);
   });
 });

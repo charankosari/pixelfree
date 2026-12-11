@@ -133,6 +133,27 @@ class DeliveryTest {
     }
 
     @Test
+    fun `sendOnBackground off only saves, the next start sends`() {
+        val storage = MemoryStorage()
+        val first = started(Rig(storage = storage, configure = { it.sendOnBackground(false) }))
+        first.core.track("bought")
+        first.core.onBackground()
+        first.idle()
+        assertEquals(0, first.sent.size)
+        first.core.dispose()
+
+        val second = Rig(storage = storage, configure = { it.sendOnBackground(false) })
+        second.core.init()
+        second.idle()
+        assertEquals(1, second.sent.size)
+        assertEquals(
+            listOf<Any?>("session_start", "custom", "app_background", "session_start"),
+            (second.sent[0]["events"] as List<Map<String, Any?>>).map { it["type"] },
+        )
+        assertEquals(0, second.core.queueSize())
+    }
+
+    @Test
     fun `envelope carries sdk, app, device and project key`() {
         val r = Rig(configure = { it.appBuild("42") })
         started(r)

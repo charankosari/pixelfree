@@ -1,0 +1,10 @@
+[
+  {"id": "p1", "name": "Wireless Headphones", "category": "Audio", "price": 4999, "tint": "#E4EAFB", "blurb": "Over-ear, 40-hour battery and soft memory-foam cushions."},
+  {"id": "p2", "name": "Pocket Speaker", "category": "Audio", "price": 2499, "tint": "#FBE9E1", "blurb": "Small enough for a pocket, loud enough for a picnic."},
+  {"id": "p3", "name": "Ceramic Mug", "category": "Home", "price": 599, "tint": "#F3EBDD", "blurb": "Hand-glazed, 350 ml, safe in the dishwasher."},
+  {"id": "p4", "name": "Desk Lamp", "category": "Home", "price": 1899, "tint": "#FBF4D3", "blurb": "Warm to cool light with a touch dimmer."},
+  {"id": "p5", "name": "Running Shoes", "category": "Wear", "price": 3799, "tint": "#E0F2EA", "blurb": "Light, breathable and cushioned for daily runs."},
+  {"id": "p6", "name": "Cotton Tee", "category": "Wear", "price": 799, "tint": "#E3F0F7", "blurb": "Heavyweight organic cotton with a relaxed fit."},
+  {"id": "p7", "name": "Everyday Backpack", "category": "Bags", "price": 2999, "tint": "#F6E3E6", "blurb": "20 litres, padded laptop sleeve, water-resistant."},
+  {"id": "p8", "name": "Weekend Duffel", "category": "Bags", "price": 3499, "tint": "#E9E4F5", "blurb": "Fits a long weekend and an overhead locker."}
+]

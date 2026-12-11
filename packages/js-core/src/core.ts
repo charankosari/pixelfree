@@ -87,6 +87,7 @@ export class AnalyticsCore {
     appBuild?: string;
     flushAt: number;
     flushIntervalMs: number;
+    sendOnBackground: boolean;
     maxQueueSize: number;
     maxBatchSize: number;
     sessionTimeoutMs: number;
@@ -138,8 +139,9 @@ export class AnalyticsCore {
       endpoint: config.endpoint,
       appVersion: config.appVersion,
       appBuild: config.appBuild,
-      flushAt: Math.max(1, config.flushAt ?? 20),
-      flushIntervalMs: Math.max(0, config.flushIntervalMs ?? 15000),
+      flushAt: Math.max(1, config.flushAt ?? 200),
+      flushIntervalMs: Math.max(0, config.flushIntervalMs ?? 60000),
+      sendOnBackground: config.sendOnBackground !== false,
       maxQueueSize: Math.max(1, config.maxQueueSize ?? 1000),
       maxBatchSize: Math.min(PROTOCOL_MAX_BATCH, Math.max(1, config.maxBatchSize ?? PROTOCOL_MAX_BATCH)),
       sessionTimeoutMs: config.sessionTimeoutMs ?? 30 * 60 * 1000,
@@ -187,7 +189,10 @@ export class AnalyticsCore {
     this.pendingConsent = null;
     // Restore unsent events first so they stay ahead of anything captured now.
     if (storedQueue) this.restoreQueue(storedQueue, next ?? NO_CONSENT);
+    const restored = this.queue.length > 0;
     if (next) this.applyConsent(next, next !== stored);
+    // Left over from the last time the app was used: send now, together with this start.
+    if (restored) this.kick(true);
   }
 
   private restoreQueue(stored: StoredQueue, consent: Consent): void {
@@ -443,7 +448,7 @@ export class AnalyticsCore {
       if (this.consent.analytics) {
         this.emit({ type: 'app_background', foreground_ms: Math.max(0, t - this.fgAnchor) }, 'analytics');
       }
-      this.kick(true);
+      if (this.cfg.sendOnBackground) this.kick(true);
       this.persistQueue(true);
     });
   }
@@ -463,7 +468,8 @@ export class AnalyticsCore {
         this.session = null;
       }
       // Back from a failed upload (e.g. offline spell): retry now instead of waiting out backoff.
-      if (this.backoffAttempt > 0) this.kick(true);
+      // Also sends what was only saved when the app was closed.
+      if (this.backoffAttempt > 0 || !this.cfg.sendOnBackground) this.kick(true);
     });
   }
 
@@ -642,6 +648,7 @@ export class AnalyticsCore {
    */
   private kick(lifecycle: boolean): void {
     if (this.disposed || this.queue.length === 0) return;
+    if (!lifecycle && this.backgroundAt !== null && !this.cfg.sendOnBackground) return;
     if (this.inflight) {
       // Don't swallow a lifecycle send behind a drain that may stop for backoff: re-run after it.
       if (lifecycle) this.rerunLifecycle = true;
@@ -657,6 +664,8 @@ export class AnalyticsCore {
   }
 
   private async drain(explicit: boolean): Promise<void> {
+    // Events captured while this is uploading wait for the next round instead of following one by one.
+    const last = this.queue[this.queue.length - 1];
     while (!this.paused && !this.disposed) {
       const t = this.now();
       if (t < this.notBefore) {
@@ -685,6 +694,7 @@ export class AnalyticsCore {
         this.backoffUntil = 0;
         this.batchLimit = this.cfg.maxBatchSize;
         this.stats.sentBatches++;
+        if (this.queue.length < this.cfg.flushAt && !this.queue.includes(last!)) return;
         continue;
       }
       if (s === 401) {

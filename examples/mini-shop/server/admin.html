@@ -23,6 +23,12 @@
   .row span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
   .row i { height:8px; border-radius:4px; background:var(--accent); min-width:3px }
   .row b { text-align:right; font-variant-numeric:tabular-nums }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums } .scroll { overflow-x:auto }
+  th { text-align:right; font-weight:400; color:var(--muted); padding:0 0 6px 14px; white-space:nowrap } td { text-align:right; padding:7px 0 7px 14px; border-top:1px solid var(--line); white-space:nowrap }
+  th:first-child, td:first-child { text-align:left; padding-left:0; width:99% } td:first-child { white-space:normal }
+  .item { display:flex; align-items:center; gap:12px } .item img { width:44px; height:44px; border-radius:8px; object-fit:cover; flex:none }
+  #us-list button { display:grid; grid-template-columns:1fr auto; gap:0 12px; width:100%; text-align:left; border:0; padding:9px 10px; background:none }
+  #us-list button[aria-current=true] { background:#dfe6fb } #us-list button:hover { background:#eef0f5 }
   .session { border-top:1px solid var(--line); padding:12px 0 } .session:first-child { border:0 }
   .session header { display:flex; gap:10px; align-items:center; flex-wrap:wrap } .session button { margin-left:auto; padding:4px 11px }
   .steps { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px }
@@ -37,6 +43,7 @@
   .n.img::after { content:''; position:absolute; inset:0; margin:auto; width:34%; max-width:54px; aspect-ratio:1.25; border-radius:5px; border:2px solid rgba(60,70,95,.4); background:linear-gradient(135deg,transparent 52%,rgba(60,70,95,.28) 52%) }
   .n.icon::after { content:''; position:absolute; inset:18%; border-radius:30%; background:currentColor; opacity:.45 }
   .n.mask { background:repeating-linear-gradient(45deg,#d5d9e2 0 6px,#e8ebf1 6px 12px) }
+  .n .photo { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border-radius:inherit } .n.bare::after { display:none }
   .n.hit { outline:3px solid #d9480f; outline-offset:1px; z-index:5 }
   .dot { position:absolute; width:30px; height:30px; margin:-15px; border-radius:50%; background:rgba(217,72,15,.35); border:3px solid #d9480f; z-index:6 }
   .legend { width:160px; height:10px; border-radius:5px; background:linear-gradient(90deg,#3b6fe0,#22b573,#f5c400,#e03131) }
@@ -48,14 +55,25 @@
   <h1>Mini Shop analytics</h1>
   <nav class="bar" role="tablist">
     <button role="tab" data-view="overview">Overview</button>
+    <button role="tab" data-view="users">Users</button>
     <button role="tab" data-view="hotspots">Hotspots</button>
     <button role="tab" data-view="session">Session preview</button>
   </nav>
 
   <div id="overview">
     <div class="totals" id="totals"></div>
+    <div class="grid" id="views" style="margin-bottom:16px"></div>
     <div class="grid" id="bars"></div>
-    <div class="card" style="margin-top:16px"><h2>Latest sessions</h2><div id="sessions"></div></div>
+    <div class="card" style="margin-top:16px"><h2>Latest visits</h2><div id="sessions"></div></div>
+    <p class="muted" id="ov-size" style="margin-top:14px"></p>
+  </div>
+
+  <div id="users" hidden>
+    <div class="split">
+      <div class="card" style="flex:0 1 330px"><h2>Users</h2><div id="us-list"></div></div>
+      <div style="flex:1 1 420px;min-width:0" id="us-one"></div>
+    </div>
+    <p class="muted" style="margin-top:14px">Users are anonymous: the app creates a random number, so there is no name, email or phone id here.</p>
   </div>
 
   <div id="hotspots" hidden>
@@ -82,15 +100,20 @@
       </div>
       <div class="card"><h2>What the user did</h2><div class="events" id="ss-events"></div></div>
     </div>
-    <p class="muted" style="margin-top:14px">Redrawn from user events: layout, colours, taps and scrolling. Text appears as bars; no screenshots or text are collected.</p>
+    <p class="muted" style="margin-top:14px">Redrawn from user events: layout, colours, taps and scrolling. Product photos come from the shop's own product list; text appears as bars.</p>
   </div>
 </main>
-<script>
+<script type="module">
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e };
   const get = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json() };
+  let catalog = new Map();
+  const pid = (id) => /_(p\d+)$/.exec(id)?.[1];
+  const time = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` };
+  const PLATFORM = { ios: 'iPhone', android: 'Android', web: 'Web' };
+  const photo = (id, cls) => { const i = el('img', cls); i.src = `/admin/photo/${id}`; i.alt = ''; return i };
   const SCREENS = ['home', 'product', 'wishlist', 'cart', 'profile'];
-  const words = (id) => id.startsWith('auto:') ? 'Elsewhere on the page' : id.replace(/^(tab|category)_/, '').replace(/_p\d+$/, '').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  const words = (id) => id.startsWith('auto:') ? 'Elsewhere on the page' : /^product_card_/.test(id) && catalog.has(pid(id)) ? catalog.get(pid(id)).name : id.replace(/^(tab|category)_(?!selected)/, '').replace(/_p\d+$/, '').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
   const bars = (rows, empty = 'Nothing yet') => {
     const max = Math.max(1, ...rows.map((r) => r.n));
@@ -99,6 +122,14 @@
       d.append(name, i, el('b', '', r.n)); return d;
     }) : [el('small', '', empty)];
   };
+  /** Who looked at what: one row per page or product. */
+  const table = (title, head, rows, empty) => {
+    const s = el('div', 'card'), t = el('table'), h = el('tr'), box = el('div', 'scroll'); s.append(el('h2', '', title));
+    if (!rows.length) { s.append(el('small', '', empty)); return s }
+    h.append(...head.map((x) => el('th', '', x))); t.append(h, ...rows.map((r) => { const tr = el('tr'); tr.append(...r.map((c) => { const td = el('td'); td.append(c); return td })); return tr }));
+    box.append(t); s.append(box); return s;
+  };
+  const productName = (id) => { const d = el('div', 'item'), p = catalog.get(id); if (p) d.append(photo(id)); d.append(el('span', '', p?.name ?? id)); return d };
   const panel = (title, rows) => { const s = el('div', 'card'); s.append(el('h2', '', title), ...bars(rows)); return s };
 
   // ── redrawing a page from its screen tree: boxes, colours and text-shaped bars ──
@@ -106,7 +137,7 @@
    * full: unroll the main scroll area to its whole length (what sits below it, like a tab
    * bar, moves down). Otherwise draw one screenful and allow scrolling with scrollTo().
    */
-  function drawPage(tree, { width, full = false }) {
+  function drawPage(tree, { width, full = false, product = null }) {
     const { viewport, nodes } = tree, k = width / viewport.w;
     const size = nodes.map((n) => ({ x: n.x, y: n.y, w: n.w, h: n.h }));
     let grow = 0;
@@ -125,6 +156,8 @@
     const height = (full ? size[0].h : viewport.h) * k;
     const page = el('div', 'wire'); page.style.width = width + 'px'; page.style.height = height + 'px';
     const boxes = new Map(), inner = [], abs = [];
+    // The app sends only ids. The photo comes from the shop's own product list.
+    const pictures = nodes.map((n) => n.k !== 'image' || n.m ? null : n.id === 'product_image' ? product : pid(n.id)).map((id) => catalog.has(id) ? id : null);
     nodes.forEach((n, i) => {
       const s = size[i], d = el('div', 'n'), st = d.style;
       Object.assign(st, { left: s.x * k + 'px', top: s.y * k + 'px', width: s.w * k + 'px', height: s.h * k + 'px' });
@@ -153,6 +186,8 @@
           d.append(b);
         }
       }
+      if (pictures[i]) d.append(photo(pictures[i], 'photo'));
+      if (pictures[i] || pictures[n.p]) d.classList.add('bare');
       let holder = d;
       if (n.cw !== undefined) { d.classList.add('clip'); holder = el('div', 'in'); d.append(holder) }
       (n.p < 0 ? page : inner[n.p]).append(d); inner[i] = holder;
@@ -168,11 +203,11 @@
     const c = el('canvas'); c.width = width; c.height = height;
     const g = c.getContext('2d'), R = 26;
     // Strength is relative to the busiest spot on this page.
-    const near = points.map((p) => points.filter((q) => Math.hypot(p.x - q.x, p.y - q.y) < R * .7).length);
+    const near = points.map((p) => points.reduce((n, q) => Math.hypot(p.x - q.x, p.y - q.y) < R * .7 ? n + q.n : n, 0));
     const a = Math.max(.12, .95 / Math.max(1, ...near));
     for (const p of points) {
       const s = g.createRadialGradient(p.x, p.y, 2, p.x, p.y, R);
-      s.addColorStop(0, `rgba(0,0,0,${a})`); s.addColorStop(1, 'rgba(0,0,0,0)');
+      s.addColorStop(0, `rgba(0,0,0,${1 - (1 - a) ** p.n})`); s.addColorStop(1, 'rgba(0,0,0,0)');
       g.fillStyle = s; g.fillRect(p.x - R, p.y - R, 2 * R, 2 * R);
     }
     const ramp = el('canvas'); ramp.width = 256; ramp.height = 1; const rg = ramp.getContext('2d');
@@ -185,21 +220,57 @@
   }
 
   // ── overview ──
-  let latest = [];
+  let latest = [], ovLast = '';
   async function overview() {
-    const d = await get('/admin/summary'); latest = d.sessions;
-    $('totals').replaceChildren(...[['Events', 'events'], ['Sessions', 'sessions'], ['Users', 'users'], ['Screen views', 'screen_views'], ['Taps', 'taps']].map(([l, k]) => { const x = el('div'); x.append(el('b', '', d.totals[k]), el('span', '', l)); return x }));
+    const d = await get('/admin/summary'), sig = JSON.stringify(d); if (view === 'overview' && sig === ovLast) return; ovLast = sig; latest = d.sessions;
+    const t = d.totals;
+    $('totals').replaceChildren(...[[t.users, 'Users'], [t.active, 'Active in the last 3 minutes'], [t.sessions, 'Visits'], [time(t.ms), 'Total time spent'], [time(t.sessions ? t.ms / t.sessions : 0), 'Average visit']].map(([v, l]) => { const x = el('div'); x.append(el('b', '', v), el('span', '', l)); return x }));
+    $('views').replaceChildren(
+      table('Products people looked at', ['Product', 'Users', 'Views', 'Time'], d.products.map((r) => [productName(r.id), r.users, r.n, time(r.ms)]), 'No product opened yet.'),
+      table('Pages', ['Page', 'Users', 'Views', 'Time'], d.screens.map((r) => [words(r.id), r.users, r.n, time(r.ms)]), 'Nothing yet.'));
+    $('ov-size').textContent = `Storage used: ${(d.bytes / 1024).toFixed(0)} KB. Step-by-step visits are kept for ${d.keepDays} days; totals, time spent and hotspots stay.`;
     const f = d.funnel;
     $('bars').replaceChildren(
-      panel('Sessions reaching each step', f.sessions ? [['Opened the app', f.sessions], ['Viewed a product', f.product], ['Added to cart', f.add_to_cart], ['Placed an order', f.purchase]].map(([label, n]) => ({ label, n })) : []),
-      panel('Screen views', d.screens), panel('Taps', d.taps), panel('Custom events', d.custom));
-    $('sessions').replaceChildren(...d.sessions.map((s) => {
-      const x = el('div', 'session'), h = el('header'), steps = el('div', 'steps'), b = el('button', '', 'Preview');
-      b.onclick = () => { pick = s.session_id; show('session') };
-      h.append(el('b', '', new Date(s.started).toLocaleString()), el('small', '', `${s.platform}, ${s.seconds}s, ${s.n} events`), b);
-      for (const t of s.steps ?? []) steps.append(el('span', t.startsWith('▸') ? 'screen' : '', t.replace('▸ ', '')));
-      x.append(h, steps); return x;
-    }));
+      panel('Visits reaching each step', f.sessions ? [['Opened the app', f.sessions], ['Viewed a product', f.product], ['Added to cart', f.add_to_cart], ['Placed an order', f.purchase]].map(([label, n]) => ({ label, n })) : []),
+      panel('Taps', grouped(d.taps).slice(0, 10)), panel('Actions', d.custom.map((r) => ({ label: words(r.id), n: r.n }))));
+    $('sessions').replaceChildren(...(d.sessions.length ? d.sessions.map(visit) : [el('small', '', 'No visits yet.')]));
+  }
+  /** Taps on spots without a name are one row together, not one per spot. */
+  const grouped = (rows) => {
+    const m = new Map(); for (const r of rows) { const l = words(r.id ?? r.label); m.set(l, (m.get(l) ?? 0) + r.n) }
+    return [...m].map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n);
+  };
+  function visit(s) {
+    const x = el('div', 'session'), h = el('header'), steps = el('div', 'steps'), b = el('button', '', 'Preview');
+    b.onclick = () => { pick = s.session_id; show('session') };
+    h.append(el('b', '', new Date(s.started).toLocaleString()), el('small', '', `User ${s.user_id}, ${PLATFORM[s.platform] ?? s.platform}, ${time(s.ms)} in the app`));
+    if (s.steps.length) h.append(b);
+    let prev; // repeated taps on the same spot are one step
+    // "Product" plus the product it showed is one step: the product.
+    const shown = s.steps.filter((t, i, a) => t !== '▸ product' || ![a[i - 1], a[i + 1]].some((x) => x?.startsWith('◆')));
+    for (const t of shown.slice(0, 30)) {
+      const screen = /^[▸◆]/.test(t), id = t.replace(/^(▸|◆|tap) /, ''), l = t[0] === '◆' ? catalog.get(id)?.name ?? id : words(id); if (!screen && l === prev?.l) { prev.e.textContent = `${l} ×${++prev.n}`; continue }
+      const e = el('span', screen ? 'screen' : '', l); steps.append(e); prev = { l: screen ? null : l, n: 1, e };
+    }
+    if (shown.length > 30) steps.append(el('small', '', `and ${shown.length - 30} more`));
+    x.append(h, steps); return x;
+  }
+
+  // ── users ──
+  let who = null;
+  async function users() {
+    const list = await get('/admin/users'); who = list.some((u) => u.id === who) ? who : list[0]?.id ?? null;
+    $('us-list').replaceChildren(...(list.length ? list.map((u) => {
+      const b = el('button'); b.setAttribute('aria-current', u.id === who); b.onclick = () => { who = u.id; users() };
+      b.append(el('b', '', `User ${u.id}`), el('b', '', time(u.ms)), el('small', '', `${PLATFORM[u.platform] ?? u.platform}, ${u.sessions} visit${u.sessions === 1 ? '' : 's'}`), el('small', '', new Date(u.last).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))); return b;
+    }) : [el('small', '', 'No users yet.')]));
+    if (who === null) return void $('us-one').replaceChildren();
+    const id = who, d = await get(`/admin/user?id=${id}`); if (id !== who) return;
+    const g = el('div', 'grid'), v = el('div', 'card'); v.style.marginTop = '16px'; v.append(el('h2', '', 'Visits'), ...d.sessions.map(visit));
+    g.append(
+      table('Products viewed', ['Product', 'Views', 'Time'], d.products.map((r) => [productName(r.id), r.n, time(r.ms)]), 'No product opened yet.'),
+      table('Time on each page', ['Page', 'Views', 'Time'], d.screens.map((r) => [words(r.id), r.n, time(r.ms)]), 'Nothing yet.'));
+    $('us-one').replaceChildren(g, v);
   }
 
   // ── hotspots ──
@@ -210,14 +281,16 @@
     const sig = key + JSON.stringify(d); if (sig === hsLast) return; hsLast = sig;
     $('hs-screens').replaceChildren(...SCREENS.map((s) => { const b = el('button', '', words(s)); b.setAttribute('aria-pressed', s === screen); b.onclick = () => { screen = s; hotspots() }; return b }));
     document.querySelectorAll('[data-device]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.device === device));
+    const top = screen === 'product' ? (await get('/admin/summary')).products[0]?.id : null;
     const total = d.targets.reduce((n, t) => n + t.n, 0);
     $('hs-title').textContent = `${words(screen)}: ${total} tap${total === 1 ? '' : 's'}`;
-    $('hs-targets').replaceChildren(...bars(d.targets, 'No taps on this page yet.'));
+    $('hs-targets').replaceChildren(...bars(grouped(d.targets), 'No taps on this page yet.'));
     $('hs-note').textContent = d.unplaced ? `${d.unplaced} tap(s) were on items that are not in the page shown here, so they are counted but not drawn.` : '';
+    if (top && catalog.has(top)) $('hs-note').textContent += ` All products share this page; it is shown with the most viewed one, ${catalog.get(top).name}.`;
     if (!d.tree) return void $('hs-phone').replaceChildren(el('p', 'muted', `No ${device === 'phone' ? 'phone' : 'computer'} visit to this page yet.`));
     const width = device === 'phone' ? 330 : Math.min(640, document.querySelector('main').clientWidth - 60);
-    const p = drawPage(d.tree, { width, full: true });
-    const pts = d.points.map((q) => { const b = p.boxes.get(q.node); return { x: b.x + q.nx * b.w, y: b.y + q.ny * b.h } });
+    const p = drawPage(d.tree, { width, full: true, product: top });
+    const pts = d.points.map((q) => { const b = p.boxes.get(q.node); return { x: b.x + q.nx * b.w, y: b.y + q.ny * b.h, n: q.n } });
     if (pts.length) p.page.append(paintHeat(pts, width, Math.round(p.height)));
     $('hs-phone').replaceChildren(p.frame);
   }
@@ -225,14 +298,17 @@
 
   // ── session preview ──
   let pick = null, trees = {}, all = [], steps = [], at = 0, playing = null, rolling = null;
-  const label = (e) => ({ session_start: 'Opened the app', app_background: 'Left the app', app_foreground: 'Came back', screen_view: `Opened ${words(e.screen_id ?? '')}`, tap: `Tapped ${e.target_id?.startsWith('auto:') ? 'elsewhere on the page' : words(e.target_id ?? '')}`, scroll_sample: 'Scrolled', custom: (e.name ?? '').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()), error_summary: `Error: ${e.error_type}` })[e.type] ?? e.type;
+  /** The product a visit to the product page showed. It is announced right before or after the page opens. */
+  const productOf = (e) => { const i = all.indexOf(e); return all.slice(Math.max(0, i - 3), i + 7).filter((x) => x.name === 'product_viewed' && Math.abs(x.ts - e.ts) < 1500).at(-1)?.props?.product_id };
+  const label = (e) => ({ session_start: 'Opened the app', app_background: 'Left the app', app_foreground: 'Came back', screen_view: `Opened ${(e.type === 'screen_view' && e.screen_id === 'product' && catalog.get(productOf(e))?.name) || words(e.screen_id ?? '')}`, tap: `Tapped ${e.target_id?.startsWith('auto:') ? 'elsewhere on the page' : words(e.target_id ?? '')}`, scroll_sample: 'Scrolled', custom: words(e.name ?? ''), error_summary: `Error: ${e.error_type}` })[e.type] ?? e.type;
   async function session() {
-    await overview(); pick ??= latest[0]?.session_id;
-    $('ss-pick').replaceChildren(...latest.map((s) => { const o = el('option', '', `${new Date(s.started).toLocaleString()}, ${s.n} events`); o.value = s.session_id; o.selected = s.session_id === pick; return o }));
-    if (!pick) return void $('ss-phone').replaceChildren(el('p', 'muted', 'No sessions yet.'));
+    await overview(); pick ??= latest.find((s) => s.steps.length)?.session_id;
+    if (pick && !latest.some((s) => s.session_id === pick)) latest = [...latest, ...(await get(`/admin/user?id=${who}`)).sessions.filter((s) => s.session_id === pick)];
+    $('ss-pick').replaceChildren(...latest.map((s) => { const o = el('option', '', `${new Date(s.started).toLocaleString()}, User ${s.user_id}, ${time(s.ms)}`); o.value = s.session_id; o.selected = s.session_id === pick; return o }));
+    if (!pick) return void $('ss-phone').replaceChildren(el('p', 'muted', 'No visits yet.'));
     const d = await get(`/admin/session?id=${pick}`); trees = d.trees;
     all = d.events.sort((a, b) => a.ts - b.ts || a.seq - b.seq); // a scroll is dated from when it began
-    steps = all.filter((e) => e.type !== 'screen_tree' && e.type !== 'scroll_summary'); at = 0; stop();
+    steps = all.filter((e) => e.type !== 'screen_tree' && e.type !== 'scroll_summary' && e.name !== 'product_viewed'); at = 0; stop();
     $('ss-seek').max = steps.length - 1;
     $('ss-events').replaceChildren(...steps.map((e, i) => { const b = el('button'); b.append(el('time', '', `${((e.ts - steps[0].ts) / 1000).toFixed(1)}s`), el('span', '', label(e))); b.onclick = () => { stop(); go(i) }; return b }));
     go(0);
@@ -246,17 +322,20 @@
     const seen = (from, to) => all.slice(from, to).filter((x) => x.type === 'screen_tree' && x.screen_id === name);
     // A page's look arrives just after it opens, so look ahead within the visit, then at earlier visits.
     const shot = seen(open, pos).at(-1) ?? seen(pos, end)[0] ?? seen(0, open).at(-1) ?? seen(end, all.length)[0];
-    const tree = trees[e.tree_hash] ?? trees[shot?.tree_hash];
+    const tree = trees[e.look] ?? trees[shot?.look];
     const scroll = { ...(shot?.scroll ?? {}) };
     for (const x of all.slice(open, pos)) if (x.type === 'scroll_sample') scroll[x.node] = [x.samples.at(-1)[2], x.samples.at(-1)[1]];
-    return { tree, scroll };
+    // Which product the page showed: the last one opened by now, or the one announced just after.
+    const opened = (list) => list.filter((x) => x.name === 'product_viewed'), product = (opened(all.slice(0, pos + 1)).at(-1) ?? opened(all.slice(pos, end))[0])?.props.product_id;
+    const ahead = opened(all.slice(open, Math.min(end, open + 6)))[0]?.props.product_id;
+    return { tree, scroll, product: name === 'product' ? ahead ?? product : null };
   }
   function go(i) {
     clearInterval(rolling);
-    at = Math.max(0, Math.min(steps.length - 1, i)); const e = steps[at], { tree, scroll } = pageAt(e);
+    at = Math.max(0, Math.min(steps.length - 1, i)); const e = steps[at], { tree, scroll, product } = pageAt(e);
     if (tree) {
       const width = tree.viewport.w < 600 ? 330 : Math.min(640, document.querySelector('main').clientWidth - 60), k = width / tree.viewport.w;
-      const p = drawPage(tree, { width });
+      const p = drawPage(tree, { width, product });
       for (const id in scroll) p.scrollTo(id, ...scroll[id]);
       if (e.type === 'tap') {
         const on = p.boxes.get(e.node), named = p.boxes.get(e.target_id) ?? on;
@@ -265,7 +344,9 @@
           // If the recorded offset is out of date, bring the tapped spot back to where the finger was.
           let up = on.node; while (up.p >= 0 && up.cw === undefined) up = tree.nodes[up.p];
           if (up.cw !== undefined) {
-            const was = scroll[up.id] ?? [0, 0], drawnY = on.y + e.ny * on.h - was[1] * k, off = (drawnY - e.y * tree.viewport.h * k) / k;
+            const was = scroll[up.id] ?? [0, 0], drawnY = on.y + e.ny * on.h - was[1] * k;
+            // Finished visits keep no finger position: then just make sure the spot is on screen.
+            const view = tree.viewport.h * k, off = (drawnY - (e.y !== undefined ? e.y * view : Math.min(view * .85, Math.max(view * .15, drawnY)))) / k;
             if (Math.abs(off) > 12) p.scrollTo(up.id, was[0], Math.max(0, was[1] + off));
           }
           const dot = el('div', 'dot'); dot.style.left = e.nx * 100 + '%'; dot.style.top = e.ny * 100 + '%'; on.el.append(dot);
@@ -294,16 +375,17 @@
   $('ss-pick').onchange = (e) => { pick = e.target.value; session() };
 
   // ── views ──
-  const views = { overview, hotspots, session }; let view;
+  const views = { overview, users, hotspots, session }; let view;
   function show(v) {
     view = v in views ? v : 'overview'; history.replaceState(null, '', '#' + view); stop();
     for (const k in views) $(k).hidden = k !== view;
-    document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-selected', b.dataset.view === view));
+    document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-selected', b.dataset.view === view)); ovLast = '';
     views[view]().catch(console.error);
   }
   document.querySelectorAll('[data-view]').forEach((b) => b.onclick = () => show(b.dataset.view));
+  catalog = new Map((await get('/admin/catalog')).map((p) => [p.id, p]));
   show(location.hash.slice(1));
   // The session being previewed stays still; the other views follow new events.
-  setInterval(() => { if (view !== 'session') views[view]().catch(() => {}) }, 3000);
+  setInterval(() => { if (view !== 'session') views[view]().catch(() => {}) }, 10000); // the app sends once a minute
 </script>
 </html>

@@ -187,10 +187,16 @@ export interface AnalyticsConfig {
   endpoint: string;
   appVersion: string;
   appBuild?: string;
-  /** Flush when this many events are queued. Default 20. */
+  /** Send early when this many events are queued. Default 200. */
   flushAt?: number;
-  /** Periodic flush interval. 0 disables the timer. Default 15000. */
+  /** Everything captured in this time goes out as one upload. 0 disables the timer. Default 60000. */
   flushIntervalMs?: number;
+  /**
+   * Send what is queued when the app is closed or sent to the background. Default true.
+   * With false it is only saved on the device and sent the next time the app is opened: one
+   * upload less per visit, but the last minute of users who never come back is never received.
+   */
+  sendOnBackground?: boolean;
   /** Max queued events; oldest are dropped on overflow. Default 1000. */
   maxQueueSize?: number;
   /** Max events per request (protocol cap 500). Default 500. */

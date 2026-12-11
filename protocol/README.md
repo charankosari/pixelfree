@@ -298,8 +298,11 @@ While the current screen is sensitive:
 1. Nothing is captured, stored or sent before consent for the event's purpose (see `consent.md`).
 2. Validation happens locally; invalid events are dropped (never sent) and counted.
 3. Queue is bounded (default 1000 events). On overflow, drop the **oldest** events.
-4. Flush when the queue has ≥ `flush_at` events (default 20), every `flush_interval_ms`
-   (default 15 000), and on `app_background`.
+4. Flush every `flush_interval_ms` (default 60 000: one upload per minute of use), early when
+   the queue has ≥ `flush_at` events (default 200), on `app_background`, and on `init()` when
+   events of an earlier run were restored. Events captured while an upload is running wait for
+   the next flush. With `send_on_background: false` (default true)
+   `app_background` only persists the queue; it is sent on the next `init()` or foreground.
 5. Never block the UI thread on I/O.
 6. **The unsent queue survives process death.** The SDK persists queued events (each with
    the `anon_id` it was captured under, and the `batch_id` of a batch awaiting retry) to

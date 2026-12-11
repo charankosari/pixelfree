@@ -56,8 +56,9 @@ All `Pixelfree` members are `@JvmStatic` (`Pixelfree.INSTANCE` also works). Ever
 no-op before `setup` and never throws into your code. For a plain-HTTP dev server you need a
 network security config that allows cleartext to that host.
 
-Config options (`PixelfreeConfig.Builder`): `appBuild`, `flushAt` (20), `flushIntervalMs`
-(15 000), `maxQueueSize` (1000), `maxBatchSize` (500), `sessionTimeoutMs` (30 min),
+Config options (`PixelfreeConfig.Builder`): `appBuild`, `flushAt` (200), `flushIntervalMs`
+(60 000: one upload per minute), `sendOnBackground` (on; off = closing the app only saves, the next
+start sends), `maxQueueSize` (1000), `maxBatchSize` (500), `sessionTimeoutMs` (30 min),
 `networkHosts`, `sensitiveScreens`, `debug`, `logger`.
 Android options (`AndroidOptions.Builder`): `trackActivities` (off), `autoTaps` (on),
 `screenTrees` (on), `layoutKeyframes` (on), `captureCrashes` (on), `frameMetrics` (on, API 24+),

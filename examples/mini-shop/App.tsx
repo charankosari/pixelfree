@@ -1,5 +1,5 @@
 import { BottomTabBar, type BottomTabBarButtonProps, createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { type LinkingOptions, NavigationContainer, type NavigatorScreenParams, useNavigation, useNavigationContainerRef } from '@react-navigation/native';
+import { type LinkingOptions, NavigationContainer, type NavigatorScreenParams, useFocusEffect, useNavigation, useNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator, type NativeStackNavigationProp, type NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   AnalyticsProvider,
@@ -11,11 +11,11 @@ import {
   useScrollTracking,
 } from '@pixelfree/react-native';
 import { StatusBar } from 'expo-status-bar';
-import { type ReactNode, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { type ReactNode, useCallback, useState } from 'react';
+import { Image, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { ConsentProvider, useSharedConsent } from './src/consent';
-import { byId, CATEGORIES, money, type Product, PRODUCTS } from './src/products';
+import { byId, CATEGORIES, money, PHOTOS, type Product, PRODUCTS } from './src/products';
 import { StoreProvider, useStore } from './src/store';
 
 /**
@@ -53,8 +53,10 @@ export default function App() {
           projectKey: 'pk_mini_shop',
           endpoint: ENDPOINT,
           appVersion: '1.0.0',
-          flushAt: 10,
-          flushIntervalMs: 4000,
+          // One upload per minute of use. Closing the app only saves; the next opening sends the rest.
+          sendOnBackground: false,
+          // The admin draws pages from screen trees, which contain these boxes already.
+          layoutKeyframes: false,
           debug: true,
         }}
       >
@@ -163,12 +165,17 @@ function ProductPage({ route, navigation }: NativeStackScreenProps<Routes, 'prod
   const analytics = useAnalytics();
   const { add, toggleWish, wishlist } = useStore();
   const p = byId(route.params?.id);
+  const id = p?.id;
+  // Only the id is sent; the admin looks up name and photo in the shop's own product list.
+  useFocusEffect(useCallback(() => {
+    if (id) analytics.track('product_viewed', { product_id: id });
+  }, [analytics, id]));
   if (!p) return <Empty id="product_missing" text="This product is no longer available." />;
   const saved = wishlist.includes(p.id);
   return (
     <Page id="product">
       <TrackedView analyticsId="product_image" kind="image" style={[s.hero, { backgroundColor: p.tint }]}>
-        <Text style={{ fontSize: 110 }}>{p.emoji}</Text>
+        <Photo of={p} />
       </TrackedView>
       <TrackedView analyticsId="product_title" kind="text" style={{ gap: 4 }}>
         <Text style={s.muted}>{p.category}</Text>
@@ -220,7 +227,7 @@ function CartPage() {
       {lines.map(({ p, qty }) => (
         <TrackedView key={p.id} analyticsId={`cart_line_${p.id}`} kind="card" style={s.line}>
           <TrackedView analyticsId={`line_image_${p.id}`} kind="image" style={[s.thumb, { backgroundColor: p.tint }]}>
-            <Text style={{ fontSize: 30 }}>{p.emoji}</Text>
+            <Photo of={p} />
           </TrackedView>
           <TrackedView analyticsId={`line_text_${p.id}`} kind="text" style={{ flex: 1, gap: 2 }}>
             <Text style={s.name}>{p.name}</Text>
@@ -251,7 +258,6 @@ function CartPage() {
 function ProfilePage() {
   const { orders, wishlist, count } = useStore();
   const analytics = useAnalytics();
-  const consent = useSharedConsent();
   return (
     <Page id="profile">
       <TrackedView analyticsId="profile_header" kind="card" style={s.profile}>
@@ -269,13 +275,6 @@ function ProfilePage() {
           </TrackedView>
         ))}
       </View>
-      <TrackedView analyticsId="usage_data_setting" kind="card" style={s.line}>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text style={s.name}>Share usage data</Text>
-          <Text style={s.muted}>Pages and taps only. No screenshots, nothing you type.</Text>
-        </View>
-        <Switch testID="consent_switch" accessibilityLabel="Share usage data" value={consent.on} onValueChange={consent.choose} trackColor={{ true: C.accent, false: '#C9CDD6' }} thumbColor="#FFFFFF" {...webSwitch} />
-      </TrackedView>
       <Button id="report_problem" label="Send a test error" subtle onPress={() => analytics.captureError(new TypeError('message is never sent'), true)} />
     </Page>
   );
@@ -309,6 +308,10 @@ function Page({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 
+function Photo({ of: p }: { of: Product }) {
+  return <Image source={PHOTOS[p.id]} style={s.photo} resizeMode="cover" accessibilityLabel={p.name} />;
+}
+
 function ProductGrid({ items }: { items: Product[] }) {
   const navigation = useNavigation<Nav>();
   return (
@@ -316,7 +319,7 @@ function ProductGrid({ items }: { items: Product[] }) {
       {items.map((p) => (
         <TrackedPressable key={p.id} analyticsId={`product_card_${p.id}`} accessibilityRole="button" onPress={() => navigation.navigate('product', { id: p.id })} style={s.card}>
           <TrackedView analyticsId={`card_image_${p.id}`} kind="image" style={[s.cardArt, { backgroundColor: p.tint }]}>
-            <Text style={{ fontSize: 52 }}>{p.emoji}</Text>
+            <Photo of={p} />
           </TrackedView>
           <TrackedView analyticsId={`card_text_${p.id}`} kind="text" style={{ gap: 4 }}>
             <Text style={s.name} numberOfLines={1}>{p.name}</Text>
@@ -352,9 +355,6 @@ function Empty({ id, text }: { id: string; text: string }) {
   );
 }
 
-/** react-native-web colours the "on" thumb separately (teal by default). */
-const webSwitch = Platform.OS === 'web' ? { activeThumbColor: '#FFFFFF' } : {};
-
 const C = { ink: '#1B2130', muted: '#646C7C', accent: '#2747C7', bg: '#F6F7F9', card: '#FFFFFF' };
 
 const s = StyleSheet.create({
@@ -370,10 +370,11 @@ const s = StyleSheet.create({
   chipText: { fontSize: 14, fontWeight: '600', color: C.ink },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 14 },
   card: { width: '48%', backgroundColor: C.card, borderRadius: 14, padding: 10, gap: 4 },
-  cardArt: { height: 120, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
-  hero: { height: 280, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  photo: { width: '100%', height: '100%' },
+  cardArt: { height: 120, borderRadius: 10, overflow: 'hidden', marginBottom: 6 },
+  hero: { height: 280, borderRadius: 18, overflow: 'hidden' },
   line: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: C.card, borderRadius: 14, padding: 12 },
-  thumb: { width: 56, height: 56, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  thumb: { width: 56, height: 56, borderRadius: 10, overflow: 'hidden' },
   qty: { minWidth: 20, textAlign: 'center', fontSize: 15, fontWeight: '600', color: C.ink },
   step: { width: 34, height: 34, borderRadius: 17, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' },
   totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 4 },

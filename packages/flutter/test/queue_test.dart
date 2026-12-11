@@ -41,6 +41,25 @@ void main() {
       expect(_sizes(h.transport.accepted), [2]);
     });
 
+    test('sendOnBackground: false only saves, the next start sends', () async {
+      final storage = InMemoryStorage();
+      final config = testConfig().copyWith(sendOnBackground: false);
+      final first = Harness(config: config, storage: storage);
+      await first.start(consent: kAnalyticsOnly);
+      first.core.track('bought');
+      first.core.onBackground();
+      await first.core.idle();
+      expect(first.transport.accepted, isEmpty);
+      first.core.dispose();
+
+      final second = Harness(config: config, storage: storage);
+      await second.core.init();
+      await second.core.idle();
+      expect(second.transport.acceptedEvents.map((e) => e['type']),
+          ['session_start', 'custom', 'app_background', 'session_start']);
+      expect(second.transport.accepted, hasLength(1));
+    });
+
     test('batches never mix anon ids', () async {
       final h = Harness();
       await h.start(consent: kAnalyticsOnly);

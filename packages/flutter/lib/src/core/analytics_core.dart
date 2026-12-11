@@ -108,6 +108,9 @@ class AnalyticsCore {
 
   final EventQueue _queue = EventQueue();
 
+  /// Unsent events of an earlier run were loaded.
+  bool _restored = false;
+
   // ---- sending -----------------------------------------------------------
   Future<void>? _draining;
   bool _rerunRequested = false;
@@ -196,6 +199,8 @@ class AnalyticsCore {
       _log('init failed: $e');
     } finally {
       _initCompleted = true;
+      // Left over from the last time the app was used: send now.
+      if (_restored && !_queue.isEmpty) _scheduleDrain(explicit: true);
       if (_discardedOnRestore > 0) _persistQueue(immediate: true);
     }
   }
@@ -480,7 +485,9 @@ class AnalyticsCore {
         }
         // App opened/backgrounded: send now, skipping retry backoff (429 still honoured),
         // so events queued while offline don't wait minutes once the network is back.
-        if (!_queue.isEmpty) _scheduleDrain(explicit: true);
+        if (config.sendOnBackground && !_queue.isEmpty) {
+          _scheduleDrain(explicit: true);
+        }
         _persistQueue(immediate: true);
       });
 
@@ -504,8 +511,11 @@ class AnalyticsCore {
         }
         _foregroundSince = now;
         // Back from a failed upload (e.g. offline spell): retry now instead of waiting out backoff.
-        if (_nextRetryAtMs > 0 && !_queue.isEmpty)
+        // Also sends what was only saved when the app was closed.
+        if ((_nextRetryAtMs > 0 || !config.sendOnBackground) &&
+            !_queue.isEmpty) {
           _scheduleDrain(explicit: true);
+        }
       });
 
   /// Sends everything queued now. Retries a failed batch immediately
@@ -714,6 +724,9 @@ class AnalyticsCore {
   /// arrive while draining are folded into a re-run of the loop.
   Future<void> _scheduleDrain({required bool explicit}) {
     if (_disposed) return Future<void>.value();
+    if (!explicit && _inBackground && !config.sendOnBackground) {
+      return Future<void>.value();
+    }
     final running = _draining;
     if (running != null) {
       _rerunRequested = true;
@@ -744,6 +757,9 @@ class AnalyticsCore {
   }
 
   Future<void> _drainPass(bool explicit) async {
+    // Events captured while this is uploading wait for the next round instead
+    // of following one by one.
+    final last = _queue.isEmpty ? null : _queue.items.last;
     while (!_disposed && !_paused) {
       final now = _now();
       if (now < _rateLimitedUntilMs) return;
@@ -760,6 +776,10 @@ class AnalyticsCore {
         result = const TransportResult(0);
       }
       if (!_handleResult(batch, result)) return;
+      if (_queue.length < config.flushAt &&
+          (last == null || !_queue.containsEntry(last))) {
+        return;
+      }
     }
   }
 
@@ -935,6 +955,7 @@ class AnalyticsCore {
         restored.add(q);
       }
       _droppedOverflow += _queue.restoreFront(restored, config.maxQueueSize);
+      _restored = restored.isNotEmpty;
     } catch (e) {
       _log('stored queue unreadable; discarded: $e');
     }

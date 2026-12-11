@@ -5,8 +5,8 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import pg from 'pg';
 import puppeteer from 'puppeteer-core';
+import { openStore } from '../server/store.mjs';
 
 const local = resolve(dirname(fileURLToPath(import.meta.url)), '../.local');
 const arg = (n) => (process.argv.includes(`--${n}`) ? process.argv[process.argv.indexOf(`--${n}`) + 1] : undefined);
@@ -86,7 +86,7 @@ class Shopper {
     return this.tap('Allow', { screen: 'home', recorded: false });
   }
   open(name, id) {
-    return this.tap(name, { id: `product_card_${id}`, screen: 'product' });
+    return this.tap(name, { id: `product_card_${id}`, screen: 'product', event: 'product_viewed' });
   }
   tab(label) {
     return this.tap(label, { id: `tab_${label.toLowerCase()}`, screen: label.toLowerCase() });
@@ -150,6 +150,16 @@ const PERSONAS = {
     await u.shot('empty-cart');
     await u.tab('Home');
   },
+  /** Stays over two minutes: one upload per minute, however much is tapped. */
+  async slow_reader(u) {
+    await u.allow();
+    const end = Date.now() + 130_000;
+    while (Date.now() < end) {
+      await u.open('Desk Lamp', 'p4');
+      await sleep(4000);
+      await u.back('home');
+    }
+  },
   /** Says no: nothing at all may be recorded. */
   async private_person(u) {
     await u.tap('No thanks', { recorded: false });
@@ -162,8 +172,8 @@ const PERSONAS = {
 };
 
 const browser = await puppeteer.launch({ executablePath: exe, headless: true, args: ['--no-first-run', '--disable-extensions'] });
-const db = new pg.Client({ connectionString: process.env.DATABASE_URL ?? 'postgres://shop@127.0.0.1:55432/postgres' });
-await db.connect();
+const store = await openStore(process.env.DATABASE_URL ?? 'postgres://shop@127.0.0.1:55432/postgres');
+const db = store.db;
 let failed = 0;
 const check = (ok, what, detail = '') => {
   if (!ok) failed++;
@@ -181,21 +191,34 @@ for (const [name, act] of Object.entries(PERSONAS)) {
   await page.setViewport({ width: 400, height: 820, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const errors = [];
   let uploads = 0;
+  const began = Date.now();
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('request', (r) => r.url().includes('/v1/events') && r.method() === 'POST' && uploads++);
   const u = new Shopper(page, name);
   try {
     await page.goto(URL_, { waitUntil: 'networkidle2', timeout: 60000 });
     await act(u);
-    await sleep(6000); // longer than the SDK's 4 s flush timer
+    await sleep(1500); // the app saves what it has within a second
     check(errors.length === 0, 'no app errors', errors.join(' | '));
+    const during = uploads;
+    const minutes = (Date.now() - began) / 60000;
+    if (!u.declined) check(during <= Math.ceil(minutes), `${during} upload(s) in ${minutes.toFixed(1)} minutes of use`);
+    // Close the app, look at the database, open the app again: the rest must arrive then.
+    const anon = await page.evaluate(() => JSON.stringify({ ...localStorage }).match(/anon[A-Za-z_]*\W+([0-9a-f]{8}-[0-9a-f-]{27})/)?.[1]);
+    await page.goto('about:blank');
+    await sleep(1500);
+    if (!u.declined) check(uploads === during, 'closing the app sends nothing');
+    await page.goto(URL_, { waitUntil: 'networkidle2', timeout: 60000 });
+    await sleep(3000);
     if (u.declined) {
       check(uploads === 0, 'declined consent: zero requests sent', `${uploads} sent`);
       continue;
     }
-    const anon = await page.evaluate(() => JSON.stringify({ ...localStorage }).match(/anon[A-Za-z_]*\W+([0-9a-f]{8}-[0-9a-f-]{27})/)?.[1]);
+    check(uploads === during + 1, 'opening it again sends the rest in one upload', `${uploads - during} sent`);
     if (!anon) throw new Error('no anonymous id in app storage');
-    const rows = (await db.query('SELECT * FROM events WHERE anon_id=$1 ORDER BY ts, seq', [anon])).rows;
+    const visits = (await db.query('SELECT s.id, s.sid, s.ms::int FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.anon=$1 ORDER BY s.started', [anon])).rows;
+    const { events: rows, trees: looks } = await store.session(visits[0].sid);
+    check(visits[0].ms > 1000 && visits[0].ms < Date.now() - began, `time spent counted (${(visits[0].ms / 1000).toFixed(0)}s)`);
     const screens = rows.filter((r) => r.type === 'screen_view').map((r) => r.screen_id);
     const taps = rows.filter((r) => r.type === 'tap').map((r) => r.target_id);
     const custom = rows.filter((r) => r.type === 'custom').map((r) => r.name);
@@ -205,16 +228,17 @@ for (const [name, act] of Object.entries(PERSONAS)) {
     check(same(custom, u.events), `custom events (${u.events.length})`, `did: ${u.events} | stored: ${custom}`);
     const seqs = rows.map((r) => r.seq).sort((a, b) => a - b);
     check(seqs.every((v, i) => v === i + 1), `no lost events (${rows.length} stored, no gaps)`, seqs.join(','));
-const of = (type) => rows.filter((r) => r.type === type);
+    const of = (type) => rows.filter((r) => r.type === type);
     if (u.scrolled) {
-      const furthest = Math.max(0, ...of('scroll_sample').flatMap((r) => r.raw.samples.map((s) => s[1])));
+      const furthest = Math.max(0, ...of('scroll_sample').flatMap((r) => r.samples.map((s) => s[1])));
       check(Math.abs(furthest - u.scrolled) < 3, `scrolling recorded (${Math.round(u.scrolled)}px)`, `stored ${furthest}px`);
     }
-    check(of('tap').every((r) => r.raw.node && r.raw.tree_hash), 'every tap is placed on the page layout', JSON.stringify(of('tap').filter((r) => !r.raw.node).map((r) => r.target_id)));
+    check(of('tap').every((r) => r.node && r.look), 'every tap is placed on the page layout', JSON.stringify(of('tap').filter((r) => !r.node).map((r) => r.target_id)));
     const seen = new Set(of('screen_tree').map((r) => r.screen_id));
     check(u.screens.every((s) => seen.has(s)), `page looks captured: ${[...seen].join(', ')}`);
-    const trees = JSON.stringify((await db.query('SELECT nodes FROM screen_trees WHERE tree_hash = ANY($1)', [of('screen_tree').map((r) => r.raw.tree_hash)])).rows);
+    const trees = JSON.stringify(looks);
     check(!/headphones|backpack|mini shop|₹|https?:|guest/i.test(trees), 'no text or links inside the captured pages');
+    check(!rows.some((r) => r.type === 'layout_keyframe'), 'no page boxes sent twice');
     const autoDid = u.taps.filter((t) => t === null).length;
     const autoGot = taps.filter((t) => t.startsWith('auto:')).length;
     check(autoDid === autoGot, `other taps auto-captured (${autoDid})`, `stored ${autoGot}`);

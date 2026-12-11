@@ -125,7 +125,10 @@ public class PixelfreeCore @JvmOverloads constructor(
                 pendingConsent = null
                 // Restore unsent events first so they stay ahead of anything captured now.
                 storedQueue?.let { restoreQueue(it, next ?: Consent.NONE) }
+                val restored = queue.isNotEmpty()
                 if (next != null) applyConsent(next, next !== stored)
+                // Left over from the last time the app was used: send now, together with this start.
+                if (restored) kick(lifecycle = true)
             }
         }
     }
@@ -490,7 +493,7 @@ public class PixelfreeCore @JvmOverloads constructor(
                 }
                 // App opened/backgrounded: send now, skipping retry backoff (429 still honoured),
                 // so events queued while offline don't wait minutes once the network is back.
-                kick(lifecycle = true)
+                if (cfg.sendOnBackground) kick(lifecycle = true)
                 persistQueue(true)
             }
         }
@@ -510,7 +513,8 @@ public class PixelfreeCore @JvmOverloads constructor(
                     session = null
                 }
                 // Back from a failed upload (e.g. offline spell): retry now instead of waiting out backoff.
-                if (backoffAttempt > 0) kick(lifecycle = true)
+                // Also sends what was only saved when the app was closed.
+                if (backoffAttempt > 0 || !cfg.sendOnBackground) kick(lifecycle = true)
             }
         }
     }
@@ -696,6 +700,7 @@ public class PixelfreeCore @JvmOverloads constructor(
     /** Starts a background drain if none is queued or running (lock held). */
     private fun kick(lifecycle: Boolean = false) {
         if (disposed || queue.isEmpty()) return
+        if (!lifecycle && backgroundAt != null && !cfg.sendOnBackground) return
         // A lifecycle send must not be swallowed by a drain that is already running (it may be
         // stuck on a slow request or about to stop for backoff): queue an explicit drain behind
         // it, like flush(). The single net thread keeps them in order.
@@ -707,6 +712,8 @@ public class PixelfreeCore @JvmOverloads constructor(
     /** Runs on the net thread. `drainsPending` is decremented in the same critical section that decides to stop. */
     private fun drainTask(explicit: Boolean) {
         var exited = false
+        // Events captured while this is uploading wait for the next round instead of following one by one.
+        val last = synchronized(lock) { queue.lastOrNull() }
         try {
             while (true) {
                 val body: String
@@ -729,7 +736,7 @@ public class PixelfreeCore @JvmOverloads constructor(
                     TransportResult(0)
                 }
                 synchronized(lock) {
-                    if (!handleResult(res, ids)) {
+                    if (!handleResult(res, ids) || (queue.size < cfg.flushAt && queue.none { it === last })) {
                         drainsPending--
                         exited = true
                         return

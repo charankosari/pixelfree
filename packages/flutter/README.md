@@ -353,8 +353,10 @@ app-store privacy labels.
 - Background/foreground map to `AppLifecycleListener.onHide` / `onShow`
   (app invisible / visible). Backgrounding flushes the queue.
 - A new session starts after ≥ 30 min in background (`sessionTimeoutMs`).
-- Flushes at 20 queued events (`flushAt`), every 15 s (`flushIntervalMs`), on
-  background, or via `Pixelfree.flush()`.
+- One upload per minute of use (`flushIntervalMs`), earlier at 200 queued events
+  (`flushAt`), on background, or via `Pixelfree.flush()`.
+- Unsent events are saved on the device and sent the next time the app starts.
+  With `sendOnBackground: false` closing the app only saves them.
 - Failed sends are retried with the same `batch_id` (exponential backoff with
   jitter, 1 s … 5 min); `429 Retry-After` is honoured; a `401` pauses sending.
 - Android `os_version` is not auto-detected (Dart only exposes the kernel
