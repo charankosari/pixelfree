@@ -53,4 +53,16 @@ node examples/simulator/simulate.mjs --users 60 --endpoint http://localhost:8080
 pnpm --filter @pixelfree/dashboard dev            # http://localhost:5173, token: dev-admin-token
 ```
 
+## Releasing (npm)
+
+`@pixelfree/core`, `@pixelfree/react-native` and `@pixelfree/server` are published with
+[Changesets](https://github.com/changesets/changesets):
+
+1. In your PR, run `pnpm changeset` and describe the change (patch / minor / major).
+2. When it lands on `main`, the **Release** workflow opens a "chore: version packages" PR.
+3. Merging that PR publishes to npm (with provenance) and tags the release.
+
+`@pixelfree/core` and `@pixelfree/react-native` always share one version number.
+The workflow needs an `NPM_TOKEN` repository secret (an npm automation token).
+
 License: Apache-2.0.

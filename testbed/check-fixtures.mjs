@@ -15,3 +15,4 @@ for (const kind of ['valid', 'invalid']) {
   }
 }
 console.log('fixtures checked, unexpected:', bad);
+if (bad) process.exitCode = 1;

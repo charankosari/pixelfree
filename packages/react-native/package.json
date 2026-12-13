@@ -3,17 +3,57 @@
   "version": "0.1.0",
   "description": "Privacy-first, screenshot-free analytics for React Native and Expo.",
   "license": "Apache-2.0",
+  "keywords": [
+    "react-native",
+    "expo",
+    "analytics",
+    "privacy",
+    "heatmap",
+    "session-replay",
+    "pixelfree"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/charankosari/pixelfree.git",
+    "directory": "packages/react-native"
+  },
+  "homepage": "https://github.com/charankosari/pixelfree/tree/main/packages/react-native#readme",
+  "bugs": {
+    "url": "https://github.com/charankosari/pixelfree/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "main": "dist/index.js",
+  "module": "dist/index.mjs",
   "types": "dist/index.d.ts",
   "react-native": "src/index.ts",
+  "exports": {
+    ".": {
+      "react-native": "./src/index.ts",
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
   "files": [
     "dist",
-    "src"
+    "src",
+    "README.md"
   ],
+  "sideEffects": false,
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsup",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepack": "pnpm run build"
   },
   "dependencies": {
     "@pixelfree/core": "workspace:*",
@@ -29,6 +69,7 @@
     "@types/react": "19.3.0",
     "react": "19.3.0",
     "react-native": "0.88.1",
+    "tsup": "^9.0.0",
     "typescript": "5.6.3",
     "vitest": "2.1.8"
   }

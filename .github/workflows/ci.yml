@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  js:
+    name: JS (core, react-native, server, dashboard)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4 # version comes from "packageManager" in package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22 # @pixelfree/server needs node:sqlite (>= 22.13)
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm test
+      - name: Protocol fixtures match the JSON Schema
+        run: node testbed/check-fixtures.mjs
+      - run: pnpm --filter @pixelfree/dashboard build
+      - name: Packages are publishable
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack"
+          for p in js-core react-native server; do
+            (cd packages/$p && pnpm pack --pack-destination "$RUNNER_TEMP/pack")
+          done
+          cd "$RUNNER_TEMP/pack" && npm init -y >/dev/null
+          npm install ./pixelfree-core-*.tgz
+          node -e "require('@pixelfree/core').uuidv4()"
+          node --input-type=module -e "import { uuidv4 } from '@pixelfree/core'; uuidv4()"
+
+  android:
+    name: Android / JVM SDK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew
+      - run: ./gradlew test :pixelfree-android:assembleRelease --stacktrace
+
+  flutter:
+    name: Flutter SDK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/flutter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - name: Ready for pub.dev
+        run: flutter pub publish --dry-run || true # informational until publish_to: none is removed
+      - run: flutter test
+
+  ingestion:
+    name: Rust ingestion service
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/ingestion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: services/ingestion
+      - run: cargo test --locked
+      - run: cargo clippy --locked --all-targets

@@ -3,23 +3,60 @@
   "version": "0.1.0",
   "description": "Platform-independent engine for pixelfree SDKs: consent, sessions, validation, queue and delivery.",
   "license": "Apache-2.0",
+  "keywords": [
+    "analytics",
+    "privacy",
+    "mobile-analytics",
+    "pixelfree"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/charankosari/pixelfree.git",
+    "directory": "packages/js-core"
+  },
+  "homepage": "https://github.com/charankosari/pixelfree/tree/main/packages/js-core#readme",
+  "bugs": {
+    "url": "https://github.com/charankosari/pixelfree/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "main": "dist/index.js",
+  "module": "dist/index.mjs",
   "types": "dist/index.d.ts",
+  "react-native": "src/index.ts",
+  "exports": {
+    ".": {
+      "react-native": "./src/index.ts",
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
   "files": [
     "dist",
-    "src"
+    "src",
+    "README.md"
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsup",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepack": "pnpm run build"
   },
   "devDependencies": {
     "@types/node": "22.10.2",
     "ajv": "8.17.1",
+    "tsup": "^9.0.0",
     "typescript": "5.6.3",
     "vitest": "2.1.8"
-  },
-  "react-native": "src/index.ts"
+  }
 }
