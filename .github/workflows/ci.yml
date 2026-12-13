@@ -56,6 +56,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew
       - run: ./gradlew test :pixelfree-android:assembleRelease --stacktrace
+      - name: Maven artifacts are publishable
+        run: |
+          ./gradlew publishToMavenLocal --stacktrace
+          dir="$HOME/.m2/repository/$(grep '^GROUP=' gradle.properties | cut -d= -f2 | tr . /)"
+          ver="$(grep '^VERSION_NAME=' gradle.properties | cut -d= -f2)"
+          ls "$dir/pixelfree-core/$ver" "$dir/pixelfree-android/$ver"
+          # The AAR's POM must depend on the published core artifact, not on a local project.
+          grep -q '<artifactId>pixelfree-core</artifactId>' "$dir/pixelfree-android/$ver/pixelfree-android-$ver.pom"
 
   flutter:
     name: Flutter SDK

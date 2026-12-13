@@ -9,8 +9,44 @@ Privacy-first, screenshot-free analytics for native Android apps. Implements the
 | `core` (`dev.pixelfree.core`) | Pure Kotlin/JVM engine: consent, sessions, validation, queue + persistence, delivery. No Android dependency, no third-party runtime dependency. |
 | `pixelfree-android` (`dev.pixelfree.android`) | Android binding (minSdk 23): `Pixelfree` facade, `SharedPreferences` storage, `HttpURLConnection` transport (gzip), lifecycle, auto taps, layout keyframes, frame metrics, crash type capture. No AndroidX dependency. |
 
-> Publishing to Maven Central is a later step. For now include the project as a Gradle
-> module (`includeBuild`/`include`) or build the AAR with `./gradlew :pixelfree-android:assembleRelease`.
+## Install
+
+Published on Maven Central (`mavenCentral()` is in every new Android project by default).
+
+**Android app** (Gradle Kotlin DSL):
+
+```kotlin
+dependencies {
+    implementation("io.github.charankosari:pixelfree-android:0.1.0")
+}
+```
+
+Gradle Groovy: `implementation 'io.github.charankosari:pixelfree-android:0.1.0'`
+
+**Plain Java / Kotlin on the JVM** (server, desktop, CLI) — just the engine, no Android:
+
+```kotlin
+implementation("io.github.charankosari:pixelfree-core:0.1.0")
+```
+
+```xml
+<!-- Maven -->
+<dependency>
+  <groupId>io.github.charankosari</groupId>
+  <artifactId>pixelfree-core</artifactId>
+  <version>0.1.0</version>
+</dependency>
+```
+
+`pixelfree-android` already includes `pixelfree-core`; you never need both lines.
+The Maven group is `io.github.charankosari`; the Java/Kotlin packages stay `dev.pixelfree.*`.
+
+### Releasing (maintainers)
+
+1. Bump `VERSION_NAME` in [`gradle.properties`](gradle.properties) and merge to `main`.
+2. `git tag android-v<version> && git push origin android-v<version>`.
+3. The **Release Android / Java** workflow tests, signs and publishes both artifacts to
+   Maven Central. They appear on search.maven.org within ~30 minutes.
 
 ## Setup
 

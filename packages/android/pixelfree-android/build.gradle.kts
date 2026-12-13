@@ -1,5 +1,14 @@
 plugins {
     id("com.android.library")
+    id("com.vanniktech.maven.publish")
+}
+
+mavenPublishing {
+    coordinates(artifactId = "pixelfree-android")
+    pom {
+        name.set("pixelfree for Android")
+        description.set("Privacy-first, screenshot-free analytics for Android apps (Views and Jetpack Compose, Kotlin and Java).")
+    }
 }
 
 android {

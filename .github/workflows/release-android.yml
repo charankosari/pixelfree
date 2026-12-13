@@ -1,0 +1,56 @@
+name: Release Android / Java
+
+# Publishes io.github.charankosari:pixelfree-core (JVM jar) and :pixelfree-android (AAR)
+# to Maven Central. Start it by pushing a tag that matches VERSION_NAME in
+# packages/android/gradle.properties:
+#
+#   git tag android-v0.1.0 && git push origin android-v0.1.0
+#
+# or run it by hand from the Actions tab (workflow_dispatch).
+on:
+  push:
+    tags: ["android-v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-android
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew
+
+      - name: Tag matches VERSION_NAME
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        run: |
+          want="$(grep '^VERSION_NAME=' gradle.properties | cut -d= -f2)"
+          got="${GITHUB_REF_NAME#android-v}"
+          if [ "$want" != "$got" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match VERSION_NAME=$want in packages/android/gradle.properties"
+            exit 1
+          fi
+
+      - name: Test
+        run: ./gradlew test --stacktrace
+
+      - name: Publish to Maven Central
+        run: ./gradlew publishAndReleaseToMavenCentral --no-configuration-cache --stacktrace
+        env:
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}

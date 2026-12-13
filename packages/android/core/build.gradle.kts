@@ -3,6 +3,15 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     `java-library`
     id("org.jetbrains.kotlin.jvm")
+    id("com.vanniktech.maven.publish")
+}
+
+mavenPublishing {
+    coordinates(artifactId = "pixelfree-core")
+    pom {
+        name.set("pixelfree core")
+        description.set("Pure Kotlin/JVM engine of the pixelfree analytics SDK: consent, sessions, validation, queue and delivery. Usable from Java and Kotlin, no runtime dependencies besides the Kotlin stdlib.")
+    }
 }
 
 java {

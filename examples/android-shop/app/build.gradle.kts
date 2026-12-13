@@ -29,5 +29,5 @@ android {
 }
 
 dependencies {
-    implementation("dev.pixelfree:pixelfree-android:0.1.0")
+    implementation("io.github.charankosari:pixelfree-android:0.1.0")
 }
