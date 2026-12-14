@@ -1,6 +1,6 @@
 {
   "name": "@pixelfree/core",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Platform-independent engine for pixelfree SDKs: consent, sessions, validation, queue and delivery.",
   "license": "Apache-2.0",
   "keywords": [
