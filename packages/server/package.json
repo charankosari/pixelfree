@@ -1,6 +1,6 @@
 {
   "name": "@pixelfree/server",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Counts pixelfree events and shows them: pages, items, flow, touch heatmaps. Stores in SQLite, Postgres, MySQL or MongoDB.",
   "license": "Apache-2.0",
   "keywords": [
