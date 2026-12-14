@@ -25,7 +25,8 @@
   "exports": {
     ".": "./src/server.mjs",
     "./engine": "./src/engine.mjs",
-    "./db": "./src/db/index.mjs"
+    "./db": "./src/db/index.mjs",
+    "./package.json": "./package.json"
   },
   "bin": {
     "pixelfree-server": "./src/cli.mjs"
@@ -33,13 +34,15 @@
   "files": [
     "src",
     "web",
+    "schema",
     "README.md"
   ],
   "engines": {
     "node": ">=22.13"
   },
   "scripts": {
-    "test": "node --test --test-concurrency=1 test/*.test.mjs"
+    "test": "node --test --test-concurrency=1 test/*.test.mjs",
+    "prepack": "node scripts/copy-schema.mjs"
   },
   "dependencies": {
     "ajv": "8.17.1"

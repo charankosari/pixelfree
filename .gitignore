@@ -11,3 +11,6 @@ build/
 coverage/
 dist-pack/
 *.tgz
+
+# Copied from protocol/schema at pack time (packages/server/scripts/copy-schema.mjs)
+packages/server/schema/

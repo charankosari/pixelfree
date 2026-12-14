@@ -30,16 +30,15 @@ jobs:
       - name: Protocol fixtures match the JSON Schema
         run: node testbed/check-fixtures.mjs
       - run: pnpm --filter @pixelfree/dashboard build
-      - name: Packages are publishable
+      - name: SDK version constants match package versions
+        run: node scripts/sync-versions.mjs --check
+      - name: Packed packages install and work together (server CLI + core -> server)
         run: |
           mkdir -p "$RUNNER_TEMP/pack"
           for p in js-core react-native server; do
             (cd packages/$p && pnpm pack --pack-destination "$RUNNER_TEMP/pack")
           done
-          cd "$RUNNER_TEMP/pack" && npm init -y >/dev/null
-          npm install ./pixelfree-core-*.tgz
-          node -e "require('@pixelfree/core').uuidv4()"
-          node --input-type=module -e "import { uuidv4 } from '@pixelfree/core'; uuidv4()"
+          node scripts/smoke-packed.mjs "$RUNNER_TEMP/pack"
 
   android:
     name: Android / JVM SDK

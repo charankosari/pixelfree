@@ -28,6 +28,15 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
+      - run: pnpm build
+      - name: Packed packages work before anything is published
+        run: |
+          node scripts/sync-versions.mjs --check
+          mkdir -p "$RUNNER_TEMP/pack"
+          for p in js-core react-native server; do
+            (cd packages/$p && pnpm pack --pack-destination "$RUNNER_TEMP/pack")
+          done
+          node scripts/smoke-packed.mjs "$RUNNER_TEMP/pack"
       - uses: changesets/action@v1
         with:
           version: pnpm version-packages

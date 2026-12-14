@@ -8,7 +8,7 @@
     "test": "pnpm -r --filter ./packages/** run test",
     "typecheck": "pnpm -r --filter ./packages/** run typecheck",
     "changeset": "changeset",
-    "version-packages": "changeset version && pnpm install --lockfile-only",
+    "version-packages": "changeset version && node scripts/sync-versions.mjs && pnpm install --lockfile-only",
     "release": "pnpm build && changeset publish"
   },
   "packageManager": "pnpm@10.4.1",

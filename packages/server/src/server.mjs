@@ -4,7 +4,7 @@
 //   GET  /dashboard         this computer only, unless DASHBOARD_TOKEN is set
 //   GET  /…                 optionally an app's web build
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, extname, join, resolve, sep } from 'node:path';
@@ -29,7 +29,11 @@ class HttpError extends Error {
 
 /** Checks batches against the protocol schema. Events one by one, so a bad one does not sink the batch. */
 function validator() {
-  const schema = JSON.parse(readFileSync(resolve(here, '../../../protocol/schema/batch.v1.schema.json'), 'utf8'));
+  // Published package: ../schema (copied at pack time). Inside the repository: protocol/schema.
+  const paths = [resolve(here, '../schema/batch.v1.schema.json'), resolve(here, '../../../protocol/schema/batch.v1.schema.json')];
+  const found = paths.find((p) => existsSync(p));
+  if (!found) throw new Error(`pixelfree protocol schema not found (looked in ${paths.join(', ')})`);
+  const schema = JSON.parse(readFileSync(found, 'utf8'));
   const ajv = new (Ajv2020Module.default ?? Ajv2020Module)({ strict: false });
   ajv.addSchema(schema);
   const event = ajv.compile({ $ref: `${schema.$id}#/$defs/event` });
