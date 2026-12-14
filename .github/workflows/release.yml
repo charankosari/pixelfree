@@ -37,7 +37,7 @@ jobs:
             (cd packages/$p && pnpm pack --pack-destination "$RUNNER_TEMP/pack")
           done
           node scripts/smoke-packed.mjs "$RUNNER_TEMP/pack"
-      - uses: changesets/action@v1
+      - uses: changesets/action@v2
         with:
           version: pnpm version-packages
           publish: pnpm release
