@@ -20,6 +20,8 @@ button, select, input { font: inherit; color: inherit }
 button, select { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 7px 13px; cursor: pointer }
 button:hover { border-color: var(--muted) } :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px } button:disabled { opacity: .45; cursor: default }
 button.primary { background: var(--press); border-color: var(--press); color: #fff }
+a.button { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 7px 13px; color: inherit; text-decoration: none } a.button:hover { border-color: var(--muted) }
+button.danger { color: var(--down) } button.danger:hover { border-color: var(--down) }
 button.link { border: 0; background: none; padding: 0; text-align: left; border-radius: 4px } button.link:hover { text-decoration: underline }
 input[type=text] { width: 100%; border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 8px 11px }
 input[type=range] { width: 100%; accent-color: var(--blue) }
@@ -39,7 +41,9 @@ nav button:hover { background: var(--hover) } nav button[aria-current=page] { ba
 .card > header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px } .card > header button.link { color: var(--muted); font-size: 13px }
 .stats { display: grid; grid-template-columns: 1.5fr repeat(4, 1fr); gap: 18px } .stat b { display: block; font-size: 26px; font-weight: 650; line-height: 1.2 } .stat.hero b { font-size: 50px; line-height: 1 } .stat > span { color: var(--muted) }
 .stat small { display: block; margin-top: 3px } .up { color: var(--up) } .down { color: var(--down) }
-@media (max-width: 760px) { .stats { grid-template-columns: 1fr 1fr } .stat.hero { grid-column: 1 / -1 } }
+.stats.even { grid-template-columns: repeat(4, 1fr) }
+.step { display: grid; grid-template-columns: 20px minmax(0, 340px) auto; gap: 8px; align-items: center; margin-bottom: 8px } .step > b { color: var(--muted); font-weight: 600 } .step button { justify-self: start }
+@media (max-width: 760px) { .stats, .stats.even { grid-template-columns: 1fr 1fr } .stat.hero { grid-column: 1 / -1 } }
 
 .bar { display: grid; grid-auto-flow: column; grid-template-columns: minmax(0, 1fr) minmax(50px, 1fr) minmax(52px, auto); gap: 12px; align-items: center; width: 100%; padding: 5px 6px; margin: 0 -6px; border: 0; background: none; text-align: left; border-radius: 6px }
 .bar:has(> img) { grid-template-columns: auto minmax(0, 1fr) minmax(50px, 1fr) minmax(52px, auto) } .bar:hover { background: var(--hover) }

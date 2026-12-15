@@ -39,9 +39,9 @@ const photos = (on = {}) => (id) => {
 };
 
 // ── what is being looked at ──
-const VIEWS = { overview, pages, items, flow, heatmap, visits, names };
-const TITLES = { overview: 'Overview', pages: 'Pages', items: 'Products and items', flow: 'User flow', heatmap: 'Touch heatmap', visits: 'Visits', names: 'Page names' };
-const at = { view: 'overview', days: 7, page: null, item: null, device: 'phone', layer: 'all', user: null, visit: null };
+const VIEWS = { overview, pages, items, flow, funnel, heatmap, performance: speed, visits, names };
+const TITLES = { overview: 'Overview', pages: 'Pages', items: 'Products and items', flow: 'User flow', funnel: 'Funnel', heatmap: 'Touch heatmap', performance: 'Performance', visits: 'Visits', names: 'Page names' };
+const at = { view: 'overview', days: 7, page: null, item: null, device: 'phone', layer: 'all', user: null, visit: null, steps: null };
 const report = () => api(`report?days=${at.days}`);
 let stopPlaying = () => {};
 
@@ -55,7 +55,7 @@ function go(view, change = {}) {
 function readAddress() {
   const [view, rest] = location.hash.slice(1).split('?'), p = new URLSearchParams(rest);
   at.view = VIEWS[view] ? view : 'overview';
-  for (const k of ['page', 'item', 'user', 'visit']) at[k] = p.get(k);
+  for (const k of ['page', 'item', 'user', 'visit', 'steps']) at[k] = p.get(k);
   at.days = [1, 7, 30, 90].includes(Number(p.get('days'))) ? Number(p.get('days')) : 7;
   at.device = p.get('device') === 'wide' ? 'wide' : 'phone';
   at.layer = ['all', 'outside', 'exact', 'depth'].includes(p.get('layer')) ? p.get('layer') : 'all';
@@ -82,6 +82,7 @@ async function show(quiet = false) {
 const card = (title, more, ...children) => h('section.card', null, h('header', null, h('h2', null, title), more), ...children);
 const seg = (options, now, pick) => h('div.seg', { role: 'group' }, options.map(([v, label]) => h('button', { type: 'button', 'aria-pressed': String(v === now), onclick: () => pick(v) }, label)));
 const daysRow = (...more) => h('div.row', null, seg([[1, 'Today'], [7, '7 days'], [30, '30 days'], [90, '90 days']], at.days, (days) => go(at.view, { days })), ...more);
+const download = (what) => h('a.button', { href: `/dashboard/api/export?${q({ what, days: at.days })}`, download: '' }, 'Download CSV');
 const pagePicker = (r, pick) => h('select', { 'aria-label': 'Page', onchange: (e) => pick(e.target.value) }, r.pages.map((p) => h('option', { value: p.name, selected: p.name === at.page }, `${p.name} (${plural(p.views, 'view')})`)));
 const pathSteps = (names) => h('div.steps', null, names.flatMap((p, i) => [i ? h('i', { 'aria-hidden': 'true' }, '→') : null, h('span', null, p)]));
 const width = () => Math.min(1120, document.documentElement.clientWidth - 40);
@@ -95,7 +96,7 @@ async function overview() {
   const stat = (value, label, extra, hero) => h(hero ? 'div.stat.hero' : 'div.stat', null, h('b', null, value), h('span', null, label), extra);
   const what = mainItem(r);
   return [
-    daysRow(),
+    daysRow(h('span.gap'), download('days')),
     h('section.card.stats', null,
       stat(num(t.visits), 'Visits', change(t.visits, r.before.visits), true), stat(num(t.users), 'Users'), stat(num(t.fresh), 'New users'),
       stat(time(t.ms / t.visits), 'Average visit', r.before.visits && t.visits <= r.before.visits * 10 ? change(t.ms / t.visits, r.before.ms / r.before.visits) : null), stat(num(t.taps), 'Taps')),
@@ -135,7 +136,7 @@ async function pages() {
     r.pages.map((p) => [p.name, num(p.users), num(p.views), time(p.ms / Math.max(1, p.views)), num(p.first), `${num(p.left)} (${percent(p.left, p.opened)})`, num(p.taps)]), { onrow: (i) => go('pages', { page: r.pages[i].name }) }),
     h('p.muted', { style: { margin: '14px 0 0' } }, 'The share in “Ended here” is how often the visit stopped after opening this page. A visit still going on counts for the page it is on now.'));
   const p = r.pages.find((x) => x.name === at.page);
-  return [daysRow(p && h('button', { type: 'button', onclick: () => go('pages', { page: null }) }, 'All pages'), p && pagePicker(r, (page) => go('pages', { page }))), ...(p ? onePage(r, p) : [all])];
+  return [daysRow(h('span.gap'), !p && download('pages'), p && h('button', { type: 'button', onclick: () => go('pages', { page: null }) }, 'All pages'), p && pagePicker(r, (page) => go('pages', { page }))), ...(p ? onePage(r, p) : [all])];
 }
 function beforeAfter(r, page) {
   const from = new Map(), to = new Map(), add = (m, k, n) => m.set(k, (m.get(k) ?? 0) + n), opened = r.pages.find((p) => p.name === page)?.opened ?? 0;
@@ -145,7 +146,7 @@ function beforeAfter(r, page) {
     if (m.from === page) add(to, m.to, m.n);
   }
   for (const l of r.left) if (l.page === page) left += l.n;
-  const rows = (m, first) => [...m].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, n]) => ({ label: k || first, n, text: percent(n, opened), more: [[num(n), 'times']], onclick: k && (() => go(at.view, { page: k })) }));
+  const rows = (m, first) => [...m].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, n]) => ({ label: k || first, n, text: percent(n, opened), more: [[num(n), 'times']], onclick: k ? () => go(at.view, { page: k }) : null }));
   return [
     card(`Before ${page}`, null, bars(rows(from, 'Start of the visit'))),
     card(`After ${page}`, null, bars([...rows(to), ...(left > 0 ? [{ label: 'Ended the visit', n: left, kind: 'end', text: percent(left, opened), more: [[num(left), 'times']] }] : [])])),
@@ -156,7 +157,7 @@ function onePage(r, p) {
   return [
     h('section.card.stats', null, ...[[num(p.views), 'Views'], [num(p.users), 'Users'], [time(p.ms / Math.max(1, p.views)), 'Time per view'], [num(p.first), 'Visits started here'], [num(p.left), 'Visits ended here']].map(([v, l], i) => h(i ? 'div.stat' : 'div.stat.hero', null, h('b', null, v), h('span', null, l)))),
     h('div.grid', null, ...beforeAfter(r, p.name)),
-    card('Tapped here', h('button.link', { type: 'button', onclick: () => go('heatmap', { page: p.name }) }, 'Touch heatmap'), bars(taps.slice(0, 12).map((t) => ({ label: partName(t.target), n: t.n, more: [[num(t.n), 'taps'], [percent(t.n, total), 'of taps on this page']] })), 'No taps in this time.')),
+    card('Tapped here', h('div.row', { style: { margin: 0 } }, download('buttons'), h('button.link', { type: 'button', onclick: () => go('heatmap', { page: p.name }) }, 'Touch heatmap')), bars(taps.slice(0, 12).map((t) => ({ label: partName(t.target), n: t.n, more: [[num(t.n), 'taps'], [percent(t.n, total), 'of taps on this page']] })), 'No taps in this time.')),
     h('p.muted', null, `Counted from these screens of the app: `, p.screens.slice(0, 12).flatMap((s) => [h('code', null, s), ' ']), p.screens.length > 12 && `and ${p.screens.length - 12} more`, '. ', h('button.link', { type: 'button', style: { textDecoration: 'underline' }, onclick: () => go('names') }, 'Change page names')),
   ];
 }
@@ -167,7 +168,7 @@ async function items() {
   if (!what) return [daysRow(), card('No items yet', null, h('p.muted', null, 'Items appear by themselves when a screen name contains an id, like ', h('code', null, '/product/42'), ', or when the app tracks an event like ', h('code', null, "track('product_viewed', { product_id: '42' })"), '.'))];
   const d = r.items[what], extra = [...new Set(d.rows.flatMap((i) => Object.keys(i.events)))].slice(0, 4), viewed = d.rows.some((i) => i.viewed);
   return [
-    daysRow(h('span.gap'), seg(kinds.slice(0, 8).map((k) => [k, kindName(k)]), what, (item) => go('items', { item }))),
+    daysRow(h('span.gap'), seg(kinds.slice(0, 8).map((k) => [k, kindName(k)]), what, (item) => go('items', { item })), download('items')),
     card(`${kindName(what)}: who looked at what`, null,
       table([kindName(what), ...(viewed ? ['Users', 'Views', 'Time spent', 'Time per view'] : []), ...extra.map(sentence)],
         d.rows.slice(0, 100).map((i) => [h('div.item', null, pic(what, i.value), h('span', null, itemName(what, i.value))), ...(viewed ? [num(i.users), num(i.viewed), time(i.ms), time(i.ms / Math.max(1, i.viewed))] : []), ...extra.map((e) => num(i.events[e] ?? 0))])),
@@ -190,6 +191,69 @@ async function flow() {
       card('Where visits end', null, bars(exits.map((p) => ({ label: p.name, n: p.left, kind: 'end', onclick: () => go('flow', { page: p.name }), more: [[num(p.left), 'visits ended here'], [percent(p.left, p.opened), 'of the times it was opened']] }))))),
     page && h('div.row', { style: { marginTop: '26px' } }, h('h2', { style: { margin: 0 } }, 'Around one page'), pagePicker(r, (p) => go('flow', { page: p }))),
     page && h('div.grid', null, ...beforeAfter(r, page)),
+  ];
+}
+
+// ── funnel ──
+const stepName = (s) => (s.kind === 'event' ? sentence(s.name) : s.name);
+function readSteps() {
+  try {
+    const steps = JSON.parse(at.steps);
+    if (Array.isArray(steps) && steps.length >= 2 && steps.length <= 8 && steps.every((s) => ['page', 'event'].includes(s?.kind) && s.name && typeof s.name === 'string')) return steps;
+  } catch { /* an address typed by hand */ }
+  return null;
+}
+async function funnel() {
+  const r = await report();
+  // To begin with: the way most users go, each page once.
+  const ways = r.paths.map((p) => [...new Set(p.pages)].slice(0, 4)), usual = ways.find((w) => w.length > 2) ?? ways.find((w) => w.length > 1);
+  const steps = readSteps() ?? usual?.map((name) => ({ kind: 'page', name }));
+  if (!steps) return [daysRow(), card('Nothing to show yet', null, h('p.muted', null, 'A funnel needs visits that opened at least two pages.'))];
+  const f = await api(`funnel?${new URLSearchParams([['days', at.days], ...steps.map((s) => ['step', `${s.kind}:${s.name}`])])}`);
+  const set = (next) => go('funnel', { steps: JSON.stringify(next) });
+  const option = (kind, name, now) => h('option', { value: `${kind}:${name}`, selected: now.kind === kind && now.name === name }, kind === 'event' ? sentence(name) : name);
+  const pagesSeen = r.pages.map((p) => p.name), events = r.events.map(([name]) => name);
+  const picker = (s, i) => {
+    const names = (kind, list) => [...new Set(s.kind === kind ? [...list, s.name] : list)].map((n) => option(kind, n, s));
+    return h('div.step', null, h('b', null, i + 1),
+      h('select', { 'aria-label': `Step ${i + 1}`, onchange: (e) => { const at = e.target.value.indexOf(':'); set(steps.map((x, j) => (j === i ? { kind: e.target.value.slice(0, at), name: e.target.value.slice(at + 1) } : x))) } },
+        h('optgroup', { label: 'Pages' }, names('page', pagesSeen)), (events.length > 0 || s.kind === 'event') && h('optgroup', { label: 'Events' }, names('event', events))),
+      h('button', { type: 'button', disabled: steps.length <= 2, 'aria-label': `Remove step ${i + 1}`, onclick: () => set(steps.filter((_, j) => j !== i)) }, 'Remove'));
+  };
+  const [first] = f.steps, last = f.steps.at(-1);
+  const lost = f.steps.slice(0, -1).map((s, i) => [`${stepName(s)} → ${stepName(f.steps[i + 1])}`, num(s.visits - f.steps[i + 1].visits), percent(s.visits - f.steps[i + 1].visits, s.visits), s.ended.map((e) => `${e.page} (${num(e.n)})`).join(', ') || '–']);
+  return [
+    daysRow(),
+    card('Steps', null, steps.map(picker), h('div.row', { style: { margin: '12px 0 0' } },
+      h('button', { type: 'button', disabled: steps.length >= 8, onclick: () => set([...steps, { kind: 'page', name: pagesSeen.find((p) => !steps.some((s) => s.kind === 'page' && s.name === p)) ?? pagesSeen[0] ?? steps[0].name }]) }, 'Add a step'))),
+    card(first.users ? `${percent(last.users, first.users)} of users got from ${stepName(first)} to ${stepName(last)}` : `Nobody reached ${stepName(first)} in this time`, null,
+      bars(f.steps.map((s, i) => ({ label: `${i + 1}. ${stepName(s)}`, n: s.users, text: `${num(s.users)} (${percent(s.users, first.users)})`, more: [[num(s.users), 'users'], [num(s.visits), 'visits'], ...(i ? [[percent(s.users, f.steps[i - 1].users), 'of the step before']] : [])] })))),
+    card('Where they are lost', null, table(['Between', 'Visits lost', 'Share', 'Last page of those visits'], lost)),
+    h('p.muted', null, `The steps count when they happen in this order within one visit, with anything in between. `, f.cut ? `From the latest ${num(f.visits)} visits.` : `From ${plural(f.visits, 'visit')}.`, f.days < at.days && ` Single visits are kept for ${about.keepDays} days, so this covers ${plural(f.days, 'day')}.`),
+  ];
+}
+
+// ── performance ──
+const quick = (ms) => (ms === null ? '–' : ms < 1000 ? `${num(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
+const share = (n, of) => (!n ? '0%' : n / of < 0.001 ? '<0.1%' : `${((n / of) * 100).toFixed(1)}%`);
+async function speed() {
+  const p = await api(`performance?days=${at.days}`), { cold, warm } = p.starts, failed = p.requests.reduce((n, r) => n + r.failed, 0), asked = p.requests.reduce((n, r) => n + r.n, 0);
+  if (!cold.n && !warm.n && !asked && !p.frames.length && !p.errors.length) return [daysRow(), card('Nothing here yet', null, h('p.muted', null, 'Speed and errors are only sent by users who agreed to share diagnostics. Network calls also need the hosts to be listed in the app, as ', h('code', null, 'networkHosts'), '.'))];
+  const stat = (value, label, extra) => h('div.stat', null, h('b', null, value), h('span', null, label), extra && h('small', null, extra));
+  return [
+    daysRow(),
+    h('section.card.stats.even', null,
+      stat(quick(cold.half), 'Usual app start', cold.n > 0 && `Slowest 5%: over ${quick(cold.slowest)}`),
+      stat(quick(warm.half), 'Usual return to the app', warm.n > 0 && `Slowest 5%: over ${quick(warm.slowest)}`),
+      stat(asked ? share(failed, asked) : '–', 'Network calls that failed', asked > 0 && `${num(failed)} of ${num(asked)}`),
+      stat(num(p.errors.reduce((n, e) => n + e.n, 0)), 'Errors in the app')),
+    card('Network calls', null, table(['Call', 'Times', 'Usual time', 'Slowest 5%', 'Failed', 'Refused'],
+      p.requests.map((r) => [h('span', null, `${r.method} ${r.route} `, h('small', null, r.host)), num(r.n), quick(r.half), quick(r.slowest), share(r.failed, r.n), share(r.refused, r.n)]), { empty: 'No network calls in this time. The app lists the hosts to measure as networkHosts.' }),
+      p.requests.length > 0 && h('p.muted', { style: { margin: '14px 0 0' } }, 'Failed: no answer, or the server had an error (5xx). Refused: the server said no (4xx), for example not signed in.')),
+    h('div.grid', null,
+      card('Pages that do not move smoothly', null, table(['Page', 'Slow frames', 'Frozen frames'], p.frames.slice(0, 12).map((f) => [f.page, share(f.slow, f.all), num(f.frozen)]), { empty: 'No frames measured. React Native apps do not send them.' })),
+      card('Errors', null, bars(p.errors.slice(0, 12).map((e) => ({ label: e.type, n: e.n, kind: 'end' })), 'No errors in this time.'))),
+    h('p.muted', null, 'Times are rounded to about 5%. Only users who agreed to share diagnostics are counted.'),
   ];
 }
 
@@ -276,7 +340,17 @@ async function visits() {
     if (next.length < 60) e.target.remove();
   } }, 'Show older visits');
   return [
-    person && h('div.row', null, h('button', { type: 'button', onclick: () => go('visits', { user: null }) }, 'All visits')),
+    person && h('div.row', null, h('button', { type: 'button', onclick: () => go('visits', { user: null }) }, 'All visits'), h('button.danger', { type: 'button', onclick: async (e) => {
+      if (!confirm(`Delete everything about ${userName(person.id)}? This removes ${plural(person.visits, 'visit')} and every tap in them, and cannot be undone. Daily totals stay.`)) return;
+      e.target.disabled = true;
+      try {
+        await api('erase', { id: person.id });
+        go('visits', { user: null, visit: null });
+      } catch (problem) {
+        e.target.disabled = false;
+        alert(`Could not delete this user: ${problem.message}`);
+      }
+    } }, 'Delete this user’s data')),
     person && h('section.card.stats', null, ...[[num(person.visits), 'Visits by this user'], [time(person.ms), 'Time in the app'], [new Date(person.first).toLocaleDateString('en', { dateStyle: 'medium' }), 'First visit'], [PLATFORM[person.platform] ?? person.platform, 'Device']].map(([v, l], i) => h(i ? 'div.stat' : 'div.stat.hero', null, h('b', null, v), h('span', null, l)))),
     card(person ? 'Visits' : 'Latest visits', null, list.length ? rows : h('p.muted', null, 'No visits yet.'), more),
     h('p.muted', null, `Users are anonymous: the app makes up a random number, so there is no name, email or phone id here. Single visits are kept for ${about.keepDays} days.`),
@@ -425,7 +499,7 @@ addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout((
 await show();
 // Follow what comes in, except while someone is reading one visit, typing, or pointing at something.
 setInterval(async () => {
-  if (document.hidden || at.visit || at.view === 'names' || !$('tip').hidden || scrollY > 200) return;
+  if (document.hidden || at.visit || at.view === 'names' || at.view === 'funnel' || !$('tip').hidden || scrollY > 200) return;
   about = await api('about').catch(() => about);
   void show(true);
 }, 15_000);
