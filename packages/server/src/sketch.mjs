@@ -1,12 +1,14 @@
 // Counts different users in little space, and lets counts of several days or pages be joined
 // without counting anyone twice (HyperLogLog). Exact up to 512 users; about 1.6% off above that.
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 
 const EXACT = 512, BITS = 12, SIZE = 1 << BITS, REST = 2 ** (48 - BITS);
 
 /** A user as a 48-bit number. */
 export const userHash = (anon) => createHash('sha1').update(anon).digest().readUIntBE(0, 6);
+/** Looks like a user but belongs to nobody. */
+export const randomHash = () => randomBytes(6).readUIntBE(0, 6);
 
 export class Sketch {
   users = new Set();
@@ -30,6 +32,12 @@ export class Sketch {
     const group = Math.floor(hash / REST), rest = hash % REST, run = rest ? 48 - BITS - Math.floor(Math.log2(rest)) : 48 - BITS + 1;
     if (this.most[group] >= run) return false;
     this.most[group] = run;
+    return true;
+  }
+  /** Puts another number in place of a user. Once there are many, single users are no longer in here. */
+  swap(hash, other) {
+    if (!this.users?.delete(hash)) return false;
+    this.users.add(other);
     return true;
   }
   #spread() {

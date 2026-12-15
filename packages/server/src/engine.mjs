@@ -16,13 +16,15 @@
 import { randomBytes } from 'node:crypto';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { fromCold, toCold } from './cold.mjs';
-import { count, dayOf, newVisit, PATH, STEPS, STRETCH } from './count.mjs';
+import { bucketMs, count, dayOf, newVisit, PATH, STEPS, STRETCH } from './count.mjs';
 import { chunks, openDb, under } from './db/index.mjs';
 import { place, placeExact } from './heat.mjs';
 import { checkRules, Pages } from './pages.mjs';
-import { Sketch, userHash } from './sketch.mjs';
+import { randomHash, Sketch, userHash } from './sketch.mjs';
 
 const DAY = 86_400_000;
+/** A funnel reads visits one by one, so it stops after this many of the latest. */
+const FUNNEL_VISITS = 50_000;
 const text = (v) => Buffer.from(JSON.stringify(v));
 const read = (b) => b && JSON.parse(b.toString('utf8'));
 const pack = (v) => deflateRawSync(text(v), { level: 6 });
@@ -380,6 +382,80 @@ export async function openEngine(url, { coldUrl, keepDays = 30, countDays = 400,
     return over.length;
   }
 
+  /**
+   * Erases one user: their record, every visit, and every exact tap in cold storage. Daily counts
+   * stay, but the user lists behind them get a random number in place of this user's, so the totals
+   * do not move and nothing leads back to the person. Returns how many visits went, or null if unknown.
+   */
+  async function erase(anon) {
+    while (packing) await packing.catch(() => {}); // a visit being packed now would leave a copy behind
+    const job = inTurn(() => eraseNow(anon)).catch((e) => {
+      forget();
+      throw e;
+    });
+    packing = job.then(() => 0, () => 0).finally(() => {
+      packing = null;
+    });
+    return job;
+  }
+  async function eraseNow(anon) {
+    const key = `u/${anon}`, user = read((await db.get([key])).get(key));
+    if (!user) return null;
+    const mine = [];
+    const keep = (rows) => { for (const [, b] of rows) { const v = read(b); if (v.u === anon) mine.push(v) } };
+    if (user.visits <= user.sids.length) keep(await db.get(user.sids.map((s) => `v/${s}`)));
+    else {
+      // The record lists only the latest visits: look through all of them.
+      let [from, to] = under('v/');
+      for (;;) {
+        const some = await db.docs(from, to, { limit: 1000 });
+        keep(some);
+        if (some.length < 1000) break;
+        from = `${some.at(-1)[0]}!`;
+      }
+    }
+    // Cold blocks hold many visits: this user's part is overwritten, the rest stays where it is.
+    const parts = new Map();
+    for (const v of mine) for (const [name, at, size] of v.cold) parts.set(name, [...(parts.get(name) ?? []), [at, size]]);
+    for (const [name, ranges] of parts) {
+      const found = (await cold.get([name])).get(name);
+      blocks.delete(name);
+      if (!found) continue;
+      const b = Buffer.from(found);
+      for (const [at, size] of ranges) b.fill(0, at, at + size);
+      await cold.commit({ put: [[name, b]] });
+      blocks.delete(name);
+    }
+    const was = userHash(anon), now = randomHash();
+    let [from, to] = [`s/${dayOf(user.first)}|`, under(`s/${dayOf(user.last)}|`)[1]];
+    for (;;) {
+      const some = await db.docs(from, to, { limit: 500 }), put = [];
+      for (const [k, b] of some) {
+        const s = Sketch.from(b);
+        if (s.swap(was, now)) put.push([k, s.bytes()]);
+        sketches.delete(k);
+      }
+      if (put.length) await db.commit({ put });
+      if (some.length < 500) break;
+      from = `${some.at(-1)[0]}!`;
+    }
+    // The record goes last: if anything above fails, asking again finishes the job.
+    const del = [];
+    for (const v of mine) {
+      del.push(`v/${v.id}`, `t/${stamp(v.a)}|${v.id}`);
+      for (const [w] of await db.docs(...under(`w/${v.id}|`))) del.push(w);
+    }
+    await db.commit({ del: [...del, key] });
+    for (const v of mine) {
+      visits.delete(`v/${v.id}`);
+      running.delete(v.id);
+    }
+    users.delete(key);
+    answers.clear();
+    changes++;
+    return mine.length;
+  }
+
   /** Removes single visits older than keepDays and daily counts older than countDays. */
   async function tidy(now = Date.now()) {
     const cut = now - keepDays * DAY, countsFrom = dayOf(now - countDays * DAY);
@@ -461,8 +537,9 @@ export async function openEngine(url, { coldUrl, keepDays = 30, countDays = 400,
     return { of: (k) => all.get(k)?.size ?? 0, perDay };
   }
 
-  /** Everything about the last n days. */
-  const report = (n) => answer(`report ${n} ${dayOf(Date.now())}`, async () => {
+  /** Everything about the last n days. all: without leaving out rarely used items and buttons, for downloads. */
+  const report = (n, all = false) => answer(`report ${n} ${all} ${dayOf(Date.now())}`, async () => {
+    const listed = all ? Infinity : 300;
     const list = lastDays(n), counts = await dayCounts(list), before = await dayCounts(lastDays(n, Date.now() - n * DAY)), users = await usersOf(list);
     const name = (k) => pages.show(k).name;
     const byPage = new Map(), byItem = new Map(), moves = new Map(), exits = new Map(), paths = new Map(), taps = new Map(), os = new Map(), custom = new Map(), errors = new Map();
@@ -482,7 +559,8 @@ export async function openEngine(url, { coldUrl, keepDays = 30, countDays = 400,
     };
     const totals = { visits: 0, ms: 0, fresh: 0, taps: 0, users: users.of('all') }, series = [];
     for (const [day, m] of counts) {
-      series.push({ day, visits: m.get('visits')?.[0] ?? 0, users: users.perDay.get(day) ?? 0 });
+      const [visits, ms] = m.get('visits') ?? [0, 0], today = { day, visits, users: users.perDay.get(day) ?? 0, fresh: m.get('new')?.[0] ?? 0, ms, taps: 0 };
+      series.push(today);
       for (const [k, [c, ms]] of m) {
         const [kind, a, b, d] = k.split('|');
         if (kind === 'visits') {
@@ -516,6 +594,7 @@ export async function openEngine(url, { coldUrl, keepDays = 30, countDays = 400,
         else if (kind === 't') {
           page(a).taps += c;
           totals.taps += c;
+          today.taps += c;
           bump(taps, `${name(a)}|${b}`, c);
         } else if (kind === 'o') bump(os, a, c);
         else if (kind === 'c') bump(custom, a, c);
@@ -534,13 +613,94 @@ export async function openEngine(url, { coldUrl, keepDays = 30, countDays = 400,
       pages: [...byPage].filter(([, p]) => p.views > 0 || p.opened > 0).map(([k, p]) => ({ name: k, users: users.of(`p|${k}`), ...p, screens: [...p.screens] })).sort((a, b) => b.views - a.views),
       items: Object.fromEntries([...byItem].map(([what, of]) => [what, {
         label: settings.items[what]?.name ?? null, hidden: settings.items[what]?.hidden ?? false, total: of.size,
-        rows: [...of].map(([value, i]) => ({ value, users: users.of(`i|${what}|${value}`), ...i })).sort((a, b) => b.viewed - a.viewed || doneWith(b) - doneWith(a)).slice(0, 300),
+        rows: [...of].map(([value, i]) => ({ value, users: users.of(`i|${what}|${value}`), ...i })).sort((a, b) => b.viewed - a.viewed || doneWith(b) - doneWith(a)).slice(0, listed),
       }])),
       moves: top(moves, 20_000).map(([step, from, to, c]) => ({ step: Number(step), from: from || null, to, n: c })),
       left: top(exits, 20_000).map(([step, p, c]) => ({ step: Number(step), page: p, n: c })),
       paths: top(paths, 40).map(([p, c]) => ({ pages: p.split('>'), n: c })),
-      taps: top(taps, 300).map(([p, target, c]) => ({ page: p, target, n: c })),
+      taps: top(taps, listed).map(([p, target, c]) => ({ page: p, target, n: c })),
       platforms: top(os, 10), events: top(custom, 50), errors: top(errors, 50),
+    };
+  });
+
+  /** How fast and how reliable the app was in the last n days. Only from users who allowed diagnostics. */
+  const performance = (n) => answer(`performance ${n} ${dayOf(Date.now())}`, async () => {
+    const starts = { cold: new Map(), warm: new Map() }, requests = new Map(), frames = new Map(), errors = new Map();
+    const bump = (map, k, c) => map.set(k, (map.get(k) ?? 0) + c);
+    for (const [, m] of await dayCounts(lastDays(n))) {
+      for (const [k, [c]] of m) {
+        const [kind, a, b, d, status, bucket] = k.split('|');
+        if (kind === 'a') bump(starts[a], Number(b), c);
+        else if (kind === 'q') {
+          const id = `${a}|${b}|${d}`;
+          if (!requests.has(id)) requests.set(id, { method: a, host: b, route: d, n: 0, failed: 0, refused: 0, times: new Map() });
+          const r = requests.get(id);
+          r.n += c;
+          if (status === '0' || status === '5') r.failed += c;
+          if (status === '4') r.refused += c;
+          bump(r.times, Number(bucket), c);
+        } else if (kind === 'f') {
+          const page = pages.show(a).name;
+          if (!frames.has(page)) frames.set(page, { page, all: 0, slow: 0, frozen: 0 });
+          frames.get(page)[b] += c;
+        } else if (kind === 'r') bump(errors, a, c);
+      }
+    }
+    const times = (map) => {
+      const sorted = [...map].sort((x, y) => x[0] - y[0]), n = sorted.reduce((s, [, c]) => s + c, 0);
+      const part = (p) => {
+        let left = Math.ceil(n * p);
+        for (const [b, c] of sorted) if ((left -= c) <= 0) return bucketMs(b);
+        return null;
+      };
+      return { n, half: part(0.5), slowest: part(0.95) };
+    };
+    return {
+      days: n, starts: { cold: times(starts.cold), warm: times(starts.warm) },
+      requests: [...requests.values()].map(({ times: t, ...r }) => ({ ...r, ...times(t) })).sort((a, b) => b.n - a.n).slice(0, 200),
+      frames: [...frames.values()].filter((f) => f.all > 0).sort((a, b) => b.slow / b.all - a.slow / a.all).slice(0, 100),
+      errors: [...errors].sort((a, b) => b[1] - a[1]).slice(0, 50).map(([type, c]) => ({ type, n: c })),
+    };
+  });
+
+  /**
+   * How many visits did these steps in this order, with anything in between, within one visit.
+   * steps: [{ kind: 'page' | 'event', name }]. Read from single visits, so only as far back as those are kept.
+   */
+  const funnel = (n, steps) => answer(`funnel ${n} ${dayOf(Date.now())} ${JSON.stringify(steps)}`, async () => {
+    const days = Math.min(n, keepDays), from = `t/${stamp(Date.parse(new Date(Date.now() - (days - 1) * DAY).toISOString().slice(0, 10)))}`;
+    const reached = steps.map(() => ({ visits: 0, users: new Set(), ended: new Map() })), names = new Map();
+    const name = (k) => names.get(k) ?? (names.set(k, pages.show(k).name), names.get(k));
+    let to = under('t/')[1], seen = 0, more = true;
+    while (more && seen < FUNNEL_VISITS) {
+      const some = (await db.docs(from, to, { desc: true, limit: Math.min(1000, FUNNEL_VISITS - seen) })).map(([k]) => k);
+      for (const v of await storedVisits(some.map((k) => k.slice(17)))) {
+        let step = 0, said = 0, last = null;
+        const did = (kind, what) => { if (steps[step]?.kind === kind && steps[step].name === what) step++ };
+        for (let i = 0; i <= v.path.length; i++) {
+          if (i) {
+            const page = name(v.path[i - 1]);
+            if (page !== last) did('page', (last = page));
+          }
+          for (; v.says?.[said]?.[0] === i; said++) did('event', v.says[said][1]);
+        }
+        for (let i = 0; i < step; i++) {
+          reached[i].visits++;
+          reached[i].users.add(v.u);
+        }
+        if (step && step < steps.length && v.page) {
+          const { ended } = reached[step - 1], page = name(v.page);
+          ended.set(page, (ended.get(page) ?? 0) + 1);
+        }
+      }
+      seen += some.length;
+      more = some.length === 1000;
+      to = some.at(-1);
+      await new Promise(setImmediate); // lets uploads in between
+    }
+    return {
+      days, visits: seen, cut: more && seen >= FUNNEL_VISITS,
+      steps: steps.map((s, i) => ({ ...s, visits: reached[i].visits, users: reached[i].users.size, ended: [...reached[i].ended].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([page, c]) => ({ page, n: c })) })),
     };
   });
 
@@ -609,7 +769,7 @@ export async function openEngine(url, { coldUrl, keepDays = 30, countDays = 400,
   });
 
   return {
-    accept, finish, tidy, report, heat, exact,
+    accept, finish, tidy, erase, report, performance, funnel, heat, exact,
     /** Latest visits, newest first. before: continue from this start time. */
     latest: async (limit = 50, before = null) => (await storedVisits(await latestIds(limit, before))).map(brief),
     async user(anon) {

@@ -13,6 +13,13 @@ export const STRETCH = 40;
 /** This many pages of a visit are listed with it. */
 const LISTED = 40;
 
+/** This many different events of a visit are remembered, with the page they happened on, for funnels. */
+const SAID = 100;
+
+/** Durations are counted in steps of 10%, so a median or a 95th percentile is right to about 5%. */
+export const bucketOf = (ms) => Math.round(Math.log(Math.min(600_000, Math.max(0, ms)) + 1) / Math.log(1.1));
+export const bucketMs = (b) => Math.round(1.1 ** b - 1);
+
 export const dayOf = (ts) => new Date(ts).toISOString().slice(0, 10).replaceAll('-', '');
 const clean = (v) => v.toWellFormed().replace(/[\u0000-\u001f|]/g, ' ').trim().slice(0, 64);
 const OPENED = /(^|_)(viewed|view|opened|shown|visited|seen)$/;
@@ -41,7 +48,7 @@ export function middle(s) {
 
 export const newVisit = (sid, user, first, device, app) => ({
   id: sid, u: user, d: dayOf(first), a: first, z: first, ms: 0, n: 0, taps: 0, o: device, v: app,
-  step: 0, path: [], page: null, since: null, deep: null, dev: null, on: {}, onTs: 0, seen: [], cold: [],
+  step: 0, path: [], page: null, since: null, deep: null, dev: null, on: {}, onTs: 0, says: [], seen: [], cold: [],
 });
 
 /**
@@ -125,11 +132,19 @@ export function count(v, user, events, { pages, out, lookOf }) {
       if (i !== undefined) out.add(`h/${page}|${look.wide ? 'wide' : 'phone'}|${e.node}|${spot(e.nx, look.nodes[i].w)}|${spot(e.ny, look.nodes[i].h)}|${outside ? 'o' : ''}`, 1, 0);
     } else if (e.type === 'custom') {
       out.add(`${day}c|${e.name}`, 1, 0);
+      v.says ??= []; // visits stored by version 0.1 do not have it
+      if (v.says.length < SAID && !v.says.some(([at, name]) => at === v.path.length && name === e.name)) v.says.push([v.path.length, e.name]);
       for (const [what, value] of details(e.props)) {
         if (OPENED.test(e.name)) show(what, value, e.ts);
         else out.add(`${day}i|${what}|${e.name}|${value}`, 1, 0);
       }
     } else if (e.type === 'error_summary') out.add(`${day}r|${e.error_type}`, 1, 0);
+    else if (e.type === 'startup_summary') out.add(`${day}a|${e.start_kind}|${bucketOf(e.duration_ms)}`, 1, 0);
+    else if (e.type === 'request_summary') out.add(`${day}q|${e.method}|${e.host}|${e.route}|${e.status_class}|${bucketOf(e.duration_ms)}`, 1, 0);
+    else if (e.type === 'frame_summary') {
+      const page = pages.read(e.screen_id).key;
+      for (const [what, n] of [['all', e.frames], ['slow', e.slow_frames], ['frozen', e.frozen_frames]]) out.add(`${day}f|${page}|${what}`, Math.min(1e7, n), 0);
+    }
   }
   v.n += events.length;
   user.last = Math.max(user.last, v.z);

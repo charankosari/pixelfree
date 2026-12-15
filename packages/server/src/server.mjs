@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { gunzip, gzip } from 'node:zlib';
 import Ajv2020Module from 'ajv/dist/2020.js';
+import { EXPORTS } from './csv.mjs';
 import { openEngine } from './engine.mjs';
 
 export { openEngine };
@@ -44,6 +45,18 @@ function validator() {
     batch.events.forEach((e, index) => (event(e) ? good.push(e) : rejected.push({ index, reason: ajv.errorsText(event.errors) })));
     return { good, rejected };
   };
+}
+
+function userId(given) {
+  const id = String(given ?? '').toLowerCase();
+  if (!/^[0-9a-f-]{36}$/.test(id)) throw new HttpError(400, 'bad id');
+  return id;
+}
+/** "page:Cart" and "event:add_to_cart", 2 to 8 of them */
+function funnelSteps(given) {
+  const steps = given.map((s) => /^(page|event):(.{1,200})$/.exec(s)).map((m) => m && { kind: m[1], name: m[2] });
+  if (steps.length < 2 || steps.length > 8 || steps.includes(null)) throw new HttpError(400, 'a funnel needs 2 to 8 steps like page:Cart or event:add_to_cart');
+  return steps;
 }
 
 /**
@@ -121,20 +134,33 @@ export async function startServer({ database, coldDatabase, projectKey, port = 4
     const what = url.pathname.slice('/dashboard'.length).replace(/^\//, ''), q = url.searchParams;
     if (token && q.get('token')) res.setHeader('set-cookie', `pf_token=${encodeURIComponent(q.get('token'))}; HttpOnly; SameSite=Strict; Path=/dashboard`);
     const device = q.get('device') === 'wide' ? 'wide' : 'phone', page = q.get('page') ?? '';
-    if (what === 'api/settings' && req.method === 'POST') {
-      // Only this page may change settings, not another website open in the same browser.
+    const days = Math.min(365, Math.max(1, Number.parseInt(q.get('days') ?? '7', 10) || 7));
+    if ((what === 'api/settings' || what === 'api/erase') && req.method === 'POST') {
+      // Only this page may change anything, not another website open in the same browser.
       if (req.headers['content-type'] !== 'application/json') throw new HttpError(415, 'json only');
       const next = await body(req);
+      if (what === 'api/erase') {
+        const visits = await engine.erase(userId(next?.id));
+        if (visits === null) throw new HttpError(404, 'not found');
+        return json(req, res, 200, { erased: true, visits });
+      }
       return json(req, res, 200, await engine.saveSettings(next).catch((e) => { throw e.fromDb ? e : new HttpError(400, e.message) }));
     }
     if (req.method !== 'GET') throw new HttpError(405, 'GET only');
-    if (what === 'api/report') return json(req, res, 200, await engine.report(Math.min(365, Math.max(1, Number.parseInt(q.get('days') ?? '7', 10) || 7))));
+    if (what === 'api/report') return json(req, res, 200, await engine.report(days));
+    if (what === 'api/performance') return json(req, res, 200, await engine.performance(days));
+    if (what === 'api/funnel') return json(req, res, 200, await engine.funnel(days, funnelSteps(q.getAll('step'))));
+    if (what === 'api/export') {
+      const kind = q.get('what') ?? '';
+      if (!Object.hasOwn(EXPORTS, kind)) throw new HttpError(400, `what must be one of: ${Object.keys(EXPORTS).join(', ')}`);
+      const text = EXPORTS[kind](await engine.report(days, true), catalog());
+      return void res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${kind}-${days}-days.csv"`, 'cache-control': 'no-store' }).end(text);
+    }
     if (what === 'api/heat') return json(req, res, 200, { ...(await engine.heat(page, device)), devices: engine.devices(page) });
     if (what === 'api/exact') return json(req, res, 200, await engine.exact(page, device));
     if (what === 'api/visits') return json(req, res, 200, await engine.latest(60, Number(q.get('before')) || null));
     if (what === 'api/user' || what === 'api/visit') {
-      const id = (q.get('id') ?? '').toLowerCase();
-      if (!/^[0-9a-f-]{36}$/.test(id)) throw new HttpError(400, 'bad id');
+      const id = userId(q.get('id'));
       const found = await (what === 'api/user' ? engine.user(id) : engine.visit(id));
       if (!found) throw new HttpError(404, 'not found');
       return json(req, res, 200, found);
