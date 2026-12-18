@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:pixelfree/pixelfree_core.dart';
+import 'package:pixelfree_analytics/pixelfree_core.dart';
 
 /// Epoch ms the conformance runner starts at.
 const int kStartMs = 1764590400000;

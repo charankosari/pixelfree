@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:pixelfree/pixelfree_core.dart';
+import 'package:pixelfree_analytics/pixelfree_core.dart';
 import 'package:test/test.dart';
 
 import 'support/fakes.dart';

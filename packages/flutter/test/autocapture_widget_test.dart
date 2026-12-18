@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:pixelfree/pixelfree.dart';
+import 'package:pixelfree_analytics/pixelfree_analytics.dart';
 
 import 'support/fakes.dart';
 

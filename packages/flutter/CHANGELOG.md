@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0
+
+- First release on pub.dev, as `pixelfree_analytics` (`pixelfree` was taken).
+  Import `package:pixelfree_analytics/pixelfree_analytics.dart`.
 
 - Auto-captured taps, network and performance (protocol §4c / §4d):
   - Core: `AnalyticsConfig.networkHosts` (default empty),

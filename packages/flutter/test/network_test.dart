@@ -1,7 +1,7 @@
 // Route templating / host allowlist (protocol §4d) and the core's
 // request/startup/frames consent rules. Pure Dart (package:test).
 
-import 'package:pixelfree/pixelfree_core.dart';
+import 'package:pixelfree_analytics/pixelfree_core.dart';
 import 'package:test/test.dart';
 
 import 'support/fakes.dart';

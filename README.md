@@ -10,7 +10,7 @@ collected.
 | Protocol v1 (contract for every SDK) | [`protocol/`](protocol/) | ✅ spec, JSON Schema, **31 conformance scenarios** (offline queue, layout keyframes, auto taps, network/perf) |
 | JS core engine | [`packages/js-core`](packages/js-core) | ✅ 48 tests: conformance, persistence, gzip, layout, route templating |
 | React Native / Expo SDK | [`packages/react-native`](packages/react-native) | ✅ 11 tests; RN 0.76–0.88, React 18/19; auto taps, wireframe replay, XHR/fetch summaries, startup; verified on Android emulator |
-| Flutter SDK | [`packages/flutter`](packages/flutter) | ✅ 196 tests incl. all 31 scenarios; auto taps, wireframe replay, http client, startup, frame stats |
+| Flutter SDK (`pixelfree_analytics` on pub.dev) | [`packages/flutter`](packages/flutter) | ✅ 196 tests incl. all 31 scenarios; auto taps, wireframe replay, http client, startup, frame stats |
 | Android SDK (Kotlin/Java) | [`packages/android`](packages/android) | ✅ `core`: 71 tests incl. all 31 scenarios + Java interop + live server round-trip; `pixelfree-android` AAR builds (minSdk 23, no AndroidX) |
 | Ingestion + query API (Rust/Axum) | [`services/ingestion`](services/ingestion) | ✅ 71 tests; heatmaps, rage/dead taps, performance, funnels, replay; dedup, gzip, per-event validation |
 | Accounts, roles, deletion, retention | [`services/ingestion`](services/ingestion) | ✅ email/password logins (argon2id), owner/viewer roles, members, "delete my data", hourly retention, audit log |
@@ -64,5 +64,12 @@ pnpm --filter @pixelfree/dashboard dev            # http://localhost:5173, token
 
 `@pixelfree/core` and `@pixelfree/react-native` always share one version number.
 The workflow needs an `NPM_TOKEN` repository secret (an npm automation token).
+
+## Releasing (Flutter)
+
+`packages/flutter` is published to pub.dev as `pixelfree_analytics` (the name `pixelfree` belongs to
+another package). Raise the version in `pubspec.yaml` and `CHANGELOG.md`, run
+`node scripts/sync-versions.mjs`, then push a tag `flutter-v<version>`. The **Release Flutter**
+workflow tests and publishes it.
 
 License: Apache-2.0.

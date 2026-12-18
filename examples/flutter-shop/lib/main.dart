@@ -6,7 +6,7 @@
 // then: home → product → cart → checkout → payment (sensitive) → order_confirmed
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:pixelfree/pixelfree.dart';
+import 'package:pixelfree_analytics/pixelfree_analytics.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Android emulator reaches the host via 10.0.2.2. Override at build time:

@@ -1,0 +1,40 @@
+# Publishes packages/flutter to pub.dev as pixelfree_analytics.
+#
+# 1. Raise "version" in packages/flutter/pubspec.yaml and add it to CHANGELOG.md.
+# 2. Push a tag:  git tag flutter-v0.1.1 && git push origin flutter-v0.1.1
+#
+# No secret: pub.dev trusts this repository's tags (Admin tab of the package on pub.dev:
+# "Enable publishing from GitHub Actions", repository charankosari/pixelfree,
+# tag pattern flutter-v{{version}}). The first version has to be published by hand.
+name: Release Flutter
+
+on:
+  push:
+    tags: ["flutter-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # pub.dev checks who is publishing with this
+    defaults:
+      run:
+        working-directory: packages/flutter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1 # gets the pub.dev login from the id token
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Tag matches the version
+        run: |
+          want="flutter-v$(sed -n 's/^version: *//p' pubspec.yaml)"
+          if [ "$GITHUB_REF_NAME" != "$want" ]; then echo "Tag is $GITHUB_REF_NAME, pubspec.yaml says $want"; exit 1; fi
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+      - run: flutter pub publish --force

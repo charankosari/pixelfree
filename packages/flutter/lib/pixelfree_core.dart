@@ -1,7 +1,7 @@
 /// Pure-Dart core of pixelfree (no Flutter imports).
 ///
-/// Import this from plain-Dart tests or tooling; app code should import
-/// `package:pixelfree/pixelfree.dart` instead.
+/// Import this from plain-Dart tests or tooling (part of pixelfree_analytics); app code should import
+/// `package:pixelfree_analytics/pixelfree_analytics.dart` instead.
 library;
 
 export 'src/core/analytics_core.dart'

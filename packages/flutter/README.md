@@ -1,4 +1,6 @@
-# pixelfree (Flutter)
+# pixelfree_analytics
+
+The Flutter SDK of [pixelfree](https://github.com/charankosari/pixelfree).
 
 Privacy-first, **screenshot-free** mobile analytics for Flutter. Implements
 [protocol v1](../../protocol/README.md) and the [consent model](../../protocol/consent.md).
@@ -8,23 +10,23 @@ Privacy-first, **screenshot-free** mobile analytics for Flutter. Implements
 - Nothing is captured, stored or sent until your app calls `setConsent`.
 - Three independent purposes: `analytics`, `diagnostics`, `replay`.
 
-> Status: 0.1.0, pre-release. The queue is in-memory only (persistence is planned
-> for v0.2), so events not yet flushed are lost if the process is killed.
+> Status: 0.1, early. Events are saved on the device until they are sent.
 
 ## Install
 
-```yaml
-dependencies:
-  pixelfree:
-    path: ../pixelfree/packages/flutter   # until published
+```sh
+flutter pub add pixelfree_analytics
 ```
+
+It sends to your own server, for example [`@pixelfree/server`](https://www.npmjs.com/package/@pixelfree/server):
+`npx @pixelfree/server` with `PROJECT_KEY` set.
 
 Requires Flutter ≥ 3.27 / Dart ≥ 3.6.
 
 ## Setup
 
 ```dart
-import 'package:pixelfree/pixelfree.dart';
+import 'package:pixelfree_analytics/pixelfree_analytics.dart';
 import 'package:flutter/material.dart';
 
 Future<void> main() async {
@@ -359,9 +361,8 @@ app-store privacy labels.
   With `sendOnBackground: false` closing the app only saves them.
 - Failed sends are retried with the same `batch_id` (exponential backoff with
   jitter, 1 s … 5 min); `429 Retry-After` is honoured; a `401` pauses sending.
-- Android `os_version` is not auto-detected (Dart only exposes the kernel
-  version there). Pass `deviceInfo: DeviceInfo(platform: 'android', osVersion: '15', ...)`
-  to `setup` if you already get it from e.g. `device_info_plus`.
+- The Android version is read with `device_info_plus`. To set the device details
+  yourself, pass `deviceInfo: DeviceInfo(platform: 'android', osVersion: '15', ...)` to `setup`.
 
 ## Testing
 
@@ -369,10 +370,10 @@ app-store privacy labels.
 flutter test
 ```
 
-`test/conformance_test.dart` runs every scenario in
+Run from a clone of the repository: `test/conformance_test.dart` runs every scenario in
 `protocol/fixtures/conformance/scenarios.v1.json` against the pure-Dart core
-(`package:pixelfree/pixelfree_core.dart`, no Flutter imports).
+(`package:pixelfree_analytics/pixelfree_core.dart`, no Flutter imports).
 
 ## License
 
-Apache-2.0 — see the repository root.
+Apache-2.0, see [LICENSE](LICENSE).

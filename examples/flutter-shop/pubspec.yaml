@@ -11,7 +11,7 @@ dependencies:
   flutter:
     sdk: flutter
   permission_handler: ^12.0.0
-  pixelfree:
+  pixelfree_analytics:
     path: ../../packages/flutter
   shared_preferences: ^2.3.3
 
