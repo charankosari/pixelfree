@@ -7,6 +7,7 @@
   --text-2: #5b6170;
   --text-3: #8a90a0;
   --accent: #2f5fd0;
+  --on-accent: #ffffff;
   --mark: #3b6fe0;
   --mark-hover: #2350b8;
   --mark-soft: #dbe5fb;
@@ -27,6 +28,7 @@
     --text-2: #a8afbf;
     --text-3: #7b8394;
     --accent: #7ea2f5;
+    --on-accent: #10141c;
     --mark: #6f96f2;
     --mark-hover: #9ab6f7;
     --mark-soft: #23304d;
@@ -50,7 +52,7 @@ button {
   padding: 6px 12px; cursor: pointer;
 }
 button:hover { border-color: var(--accent); }
-button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 button:disabled { opacity: .5; cursor: default; }
 input, select {
   background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px;
@@ -123,7 +125,7 @@ tr.clickable:hover td { background: var(--mark-soft); }
 .wire { position: absolute; inset: 0; }
 .wn { position: absolute; box-sizing: border-box; border-radius: 6px; overflow: hidden; transition: box-shadow .2s, outline-color .2s; }
 .wn-button { background: var(--mark); border-radius: 8px; display: grid; place-items: center; }
-.wn-label { color: #fff; font-size: 10px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
+.wn-label { color: var(--on-accent); font-size: 10px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
 .wn-input { border: 1.5px solid var(--text-3); background: var(--surface); display: grid; place-items: center start; }
 .wn-input .wn-label { color: var(--text-3); }
 .wn-image { background: var(--grid) linear-gradient(to top right, transparent calc(50% - 1px), var(--border) 50%, transparent calc(50% + 1px)); }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { fmtNum, type Api, type Heatmap, type Issues, type ScreenStats } from '../api';
+import { fmtNum, lastDays, type Api, type Heatmap, type Issues, type ScreenStats } from '../api';
 import { WireNode } from './Replay';
 
 function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
@@ -168,7 +168,7 @@ export function IssuesView({ api, project, days, onOpenSession }: { api: Api; pr
       <div className="card">
         <h2><span className="badge crit">rage taps</span> Same element tapped 3+ times within 1 s</h2>
         {data.rage_taps.length === 0 ? (
-          <p className="muted">None detected in the last {days} days.</p>
+          <p className="muted">None detected in the {lastDays(days)}.</p>
         ) : (
           <table>
             <thead>
@@ -190,7 +190,7 @@ export function IssuesView({ api, project, days, onOpenSession }: { api: Api; pr
       <div className="card">
         <h2><span className="badge warn">dead taps</span> Taps followed by no response within 2 s</h2>
         {data.dead_taps.length === 0 ? (
-          <p className="muted">None detected in the last {days} days.</p>
+          <p className="muted">None detected in the {lastDays(days)}.</p>
         ) : (
           <table>
             <thead>

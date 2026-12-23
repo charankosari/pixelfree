@@ -278,5 +278,6 @@ export const fmtDuration = (ms: number | null | undefined): string => {
   const m = Math.floor(s / 60);
   return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
 };
+export const lastDays = (days: number) => (days === 1 ? 'last day' : `last ${days} days`);
 export const fmtNum = (n: number) => new Intl.NumberFormat().format(n);
 export const fmtTime = (ms: number) => new Date(ms).toLocaleString();

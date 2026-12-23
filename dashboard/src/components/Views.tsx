@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   fmtDuration,
   fmtNum,
   fmtTime,
+  lastDays,
   type Api,
   type FunnelResult,
   type FunnelStep,
@@ -103,8 +104,37 @@ export function SessionsView({
 }) {
   const [reload, setReload] = useState(0);
   const { data, error, loading } = useLoad(() => api.sessions(project, 100, undefined, country), [project, reload, country]);
+  /** Pages after the first, fetched with "Load older". */
+  const [older, setOlder] = useState<{ rows: SessionSummary[]; next?: number | null } | null>(null);
+  const [olderBusy, setOlderBusy] = useState(false);
+  const [olderError, setOlderError] = useState<string>();
+  const listVersion = useRef(0);
+  useEffect(() => {
+    listVersion.current++;
+    setOlder(null);
+    setOlderBusy(false);
+    setOlderError(undefined);
+  }, [project, reload, country]);
+  const sessions = [...(data?.sessions ?? []), ...(older?.rows ?? [])];
+  const next = older ? older.next : data?.next_before;
+  const loadOlder = async () => {
+    if (!next) return;
+    const version = listVersion.current;
+    setOlderBusy(true);
+    setOlderError(undefined);
+    try {
+      const page = await api.sessions(project, 100, next, country);
+      if (version !== listVersion.current) return; // refreshed or refiltered meanwhile
+      const seen = new Set(sessions.map((s) => s.session_id));
+      setOlder({ rows: [...(older?.rows ?? []), ...page.sessions.filter((s) => !seen.has(s.session_id))], next: page.next_before });
+    } catch (e) {
+      if (version === listVersion.current) setOlderError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (version === listVersion.current) setOlderBusy(false);
+    }
+  };
   if (openId) {
-    const summary = data?.sessions.find((s) => s.session_id === openId);
+    const summary = sessions.find((s) => s.session_id === openId);
     return <SessionDetail api={api} project={project} sessionId={openId} summary={summary} onBack={() => onOpen(null)} />;
   }
   return (
@@ -115,16 +145,16 @@ export function SessionsView({
       </div>
       <Err msg={error} />
       {loading && !data && <p className="muted">Loading…</p>}
-      {data && data.sessions.length === 0 && <p className="muted">No sessions yet.</p>}
-      {data && data.sessions.length > 0 && (
+      {data && sessions.length === 0 && <p className="muted">No sessions yet.</p>}
+      {sessions.length > 0 && (
         <table>
           <thead>
             <tr><th>Started</th><th>Location</th><th>Platform</th><th>App</th><th className="num">Duration</th><th className="num">Screens</th><th className="num">Events</th><th>User</th></tr>
           </thead>
           <tbody>
-            {data.sessions.map((s) => (
+            {sessions.map((s) => (
               <tr key={s.session_id} className="clickable" onClick={() => onOpen(s.session_id)}>
-                <td>{fmtTime(s.start_ts)}</td>
+                <td><button className="linkish">{fmtTime(s.start_ts)}</button></td>
                 <td title={s.country ? countryName(s.country) : 'Unknown'}>
                   {s.country ? `${flag(s.country)} ${s.region ? s.region : s.country}` : <span className="muted">—</span>}
                 </td>
@@ -138,6 +168,13 @@ export function SessionsView({
             ))}
           </tbody>
         </table>
+      )}
+      <Err msg={olderError} />
+      {next && (
+        <div className="controls">
+          <button onClick={() => void loadOlder()} disabled={olderBusy || loading}>{olderBusy ? 'Loading…' : 'Load older sessions'}</button>
+          <span className="muted">{fmtNum(sessions.length)} shown</span>
+        </div>
       )}
     </div>
   );
@@ -181,7 +218,7 @@ export function ScreensView({ api, project, days }: { api: Api; project: string;
   const max = Math.max(1, ...rows.map((r) => r.views));
   return (
     <div className="card">
-      <h2>Screens · last {days} days</h2>
+      <h2>Screens · {lastDays(days)}</h2>
       {rows.length === 0 ? (
         <p className="muted">No screen views yet.</p>
       ) : (
@@ -218,7 +255,9 @@ export function FunnelView({ api, project, days, country }: { api: Api; project:
     { type: 'screen_view', screen_id: 'checkout' },
   ]);
   const [windowMin, setWindowMin] = useState(30);
-  const [result, setResult] = useState<FunnelResult | null>(null);
+  /** Kept with the filters it was run for, so the numbers are never labelled with newer ones. */
+  const [ran, setRan] = useState<{ result: FunnelResult; days: number; country?: string } | null>(null);
+  const result = ran?.result;
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
@@ -226,7 +265,8 @@ export function FunnelView({ api, project, days, country }: { api: Api; project:
     setBusy(true);
     setError(undefined);
     try {
-      setResult(await api.funnel(project, steps, windowMin * 60000, days, country));
+      const r = await api.funnel(project, steps, windowMin * 60000, days, country);
+      setRan({ result: r, days, country });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -266,9 +306,10 @@ export function FunnelView({ api, project, days, country }: { api: Api; project:
         </div>
       </div>
       <Err msg={error} />
-      {result && (
+      {ran && result && (
         <div className="card">
-          <h2>Conversion · last {days} days</h2>
+          <h2>Conversion · {lastDays(ran.days)}{ran.country ? ` · ${countryName(ran.country)}` : ''}</h2>
+          {(ran.days !== days || ran.country !== country) && <p className="note">Filters changed since this run. Run the funnel again to update it.</p>}
           <table>
             <thead>
               <tr><th>Step</th><th className="num">Sessions</th><th style={{ width: '40%' }} /><th className="num">Of first</th><th className="num">From previous</th></tr>

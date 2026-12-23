@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useMemo, useState } from 'react';
+import { Fragment, StrictMode, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ApiError, createApi, login, type Connection, type Project } from './api';
 import { HeatmapView, IssuesView } from './components/Insights';
@@ -21,13 +21,18 @@ function loadConn(): Connection | null {
   }
 }
 
-function Login({ onConnect }: { onConnect: (c: Connection) => void }) {
-  const [baseUrl, setBaseUrl] = useState('http://localhost:8080');
-  const [mode, setMode] = useState<'account' | 'token'>('account');
-  const [email, setEmail] = useState('');
+/** The connection the server refused, so the sign-in form can say why and keep the server URL. */
+type Rejected = Pick<Connection, 'baseUrl' | 'email'>;
+
+function Login({ onConnect, rejected }: { onConnect: (c: Connection) => void; rejected?: Rejected }) {
+  const [baseUrl, setBaseUrl] = useState(rejected?.baseUrl ?? 'http://localhost:8080');
+  const [mode, setMode] = useState<'account' | 'token'>(rejected && !rejected.email ? 'token' : 'account');
+  const [email, setEmail] = useState(rejected?.email ?? '');
   const [password, setPassword] = useState('');
   const [token, setToken] = useState('');
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<string | undefined>(
+    rejected && (rejected.email ? 'Your session has expired. Sign in again.' : 'The server rejected this admin token.'),
+  );
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     setError(undefined);
@@ -73,7 +78,10 @@ function Login({ onConnect }: { onConnect: (c: Connection) => void }) {
         <button className="primary" type="submit" disabled={busy || (mode === 'account' ? !email || !password : !token)}>
           {busy ? 'Signing in…' : mode === 'account' ? 'Sign in' : 'Connect'}
         </button>
-        <button type="button" className="linkish" onClick={() => setMode(mode === 'account' ? 'token' : 'account')}>
+        <button type="button" className="linkish" onClick={() => {
+          setError(undefined);
+          setMode(mode === 'account' ? 'token' : 'account');
+        }}>
           {mode === 'account' ? 'Use admin token instead' : 'Sign in with an account'}
         </button>
       </div>
@@ -96,6 +104,7 @@ const TABS: [Tab, string][] = [
 
 function App() {
   const [conn, setConn] = useState<Connection | null>(loadConn);
+  const [rejected, setRejected] = useState<Rejected>();
   const api = useMemo(() => (conn ? createApi(conn) : null), [conn]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [project, setProject] = useState<string>(() => {
@@ -132,7 +141,10 @@ function App() {
       },
       (e: Error) => {
         // An expired or revoked session: back to the sign-in screen.
-        if (e instanceof ApiError && e.status === 401) disconnect();
+        if (e instanceof ApiError && e.status === 401) {
+          setRejected(conn ?? undefined);
+          disconnect();
+        }
         else setError(`Could not load projects: ${e.message}`);
       },
     );
@@ -153,6 +165,7 @@ function App() {
     } catch {
       /* storage unavailable */
     }
+    setRejected(undefined);
     setConn(c);
   };
   const disconnect = () => {
@@ -164,9 +177,10 @@ function App() {
     }
     setConn(null);
     setProjects([]);
+    setOpenSession(null);
   };
 
-  if (!api) return <Login onConnect={connect} />;
+  if (!api) return <Login onConnect={connect} rejected={rejected} />;
   const current = projects.find((p) => p.id === project);
 
   return (
@@ -175,7 +189,11 @@ function App() {
         <div className="brand">pixelfree<small>{current ? current.name : 'No project'}</small></div>
         <nav className="nav">
           {TABS.map(([id, label]) => (
-            <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>
+            <button key={id} className={tab === id ? 'active' : ''} onClick={() => {
+              // Clicking Sessions while a replay is open goes back to the list.
+              if (id === 'sessions' && tab === 'sessions') setOpenSession(null);
+              setTab(id);
+            }}>{label}</button>
           ))}
         </nav>
         <div style={{ marginTop: 'auto' }}>
@@ -187,7 +205,11 @@ function App() {
       <main className="main">
         <div className="toolbar">
           <h1>{TABS.find(([id]) => id === tab)![1]}</h1>
-          <select value={project} onChange={(e) => setProject(e.target.value)} aria-label="project">
+          <select value={project} onChange={(e) => {
+            setProject(e.target.value);
+            setCountry('');
+            setOpenSession(null);
+          }} aria-label="project">
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
           {filtered && (countries.length > 0 || country) && (
@@ -205,6 +227,8 @@ function App() {
           )}
         </div>
         {error && <div className="error">{error}</div>}
+        {/* Keyed by project so no view keeps showing the previous project's data. */}
+        <Fragment key={project}>
         {project && tab === 'overview' && <OverviewView api={api} project={project} days={days} country={country || undefined} />}
         {project && tab === 'sessions' && (
           <SessionsView api={api} project={project} openId={openSession} onOpen={setOpenSession} country={country || undefined} />
@@ -236,6 +260,7 @@ function App() {
         {project && tab === 'screens' && <ScreensView api={api} project={project} days={days} />}
         {project && tab === 'funnel' && <FunnelView api={api} project={project} days={days} country={country || undefined} />}
         {project && tab === 'privacy' && <PrivacyView api={api} project={project} role={current?.role ?? 'owner'} />}
+        </Fragment>
       </main>
     </div>
   );

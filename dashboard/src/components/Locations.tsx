@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { fmtNum, type Api, type GeoReport } from '../api';
+import { fmtNum, lastDays, type Api, type GeoReport } from '../api';
 import { countryName, flag } from '../geo';
 
 type Level = 'country' | 'region' | 'city';
@@ -66,7 +66,7 @@ export function LocationsView({ api, project, days, onFilterCountry }: { api: Ap
       {!data && !error && <p className="muted">Loading…</p>}
       {data && (
         <div className="card">
-          <h2>{country ? (level === 'city' ? 'Cities' : 'Regions') : 'Countries'} · last {days} days</h2>
+          <h2>{country ? (level === 'city' ? 'Cities' : 'Regions') : 'Countries'} · {lastDays(days)}</h2>
           {rows.length === 0 ? (
             <p className="muted">
               No location data yet. Locations are added on the server for new events (Team &amp; privacy → Location detail).
@@ -81,7 +81,7 @@ export function LocationsView({ api, project, days, onFilterCountry }: { api: Ap
                   const isOther = (country ? (level === 'city' ? r.city : r.region) : r.country) === 'other';
                   return (
                     <tr key={i} className={!country && !isOther ? 'clickable' : ''} onClick={() => !country && drill(r.country)}>
-                      <td className={isOther ? 'muted' : ''}>{label(r)}</td>
+                      <td className={isOther ? 'muted' : ''}>{!country && !isOther ? <button className="linkish">{label(r)}</button> : label(r)}</td>
                       <td className="num">{fmtNum(r.users)}</td>
                       <td><div style={{ height: 8, width: `${(r.users / max) * 100}%`, background: isOther ? 'var(--text-3)' : 'var(--mark)', borderRadius: '0 4px 4px 0' }} /></td>
                       <td className="num">{fmtNum(r.sessions)}</td>
